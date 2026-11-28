@@ -1,3 +1,7 @@
+## 1.0.200
+- Shared folders: share an existing folder anywhere on a volume (Folder → Existing folder), not only a new one
+- New Users screenshot with the Shared folders section
+
 ## 1.0.199
 - Update and restart screens: no more line of notes at the bottom
 - New screenshots: time pickers, picture previews in the Browser

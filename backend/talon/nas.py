@@ -928,7 +928,18 @@ class Nas:
         description = str(s.get("description") or "")[:200].replace("\n", " ")
         if re.search(r"[\[\]=%]", description):
             raise UserError("Description may not contain [ ] = or %")
-        folder = existing["folder"] if existing else name
+        if existing:
+            folder = existing["folder"]
+        else:
+            # a folder anywhere on the volume (an existing one, or a new one); by default
+            # a new folder named like the share, at the top of the volume
+            folder = str(s.get("folder") or "").strip().strip("/") or name
+            parts = folder.split("/")
+            if len(folder) > 255 or any(p in ("", ".", "..") or p.startswith(".") or "\x00" in p for p in parts):
+                raise UserError("Choose a folder on the volume (not a hidden one)")
+            for other in self.state.get("shares").values():
+                if other["volume"] == volume and other["folder"].strip("/") == folder and other["name"] != name:
+                    raise UserError(f"{folder} is already shared as {other['name']}")
         if existing and existing["volume"] != volume:
             raise UserError("The volume of an existing share cannot be changed")
         return {

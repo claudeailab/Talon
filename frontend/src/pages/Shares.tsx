@@ -240,6 +240,9 @@ function ShareEditor({ initial, isNew, volumes, onClose }: { initial: Share; isN
     onSuccess: onClose,
   });
   const set = <K extends keyof Share>(k: K, v: Share[K]) => setS((x) => ({ ...x, [k]: v }));
+  // new share: a new folder named like it, or a folder that is already on the volume
+  const [where, setWhere] = useState<"new" | "existing">("new");
+  const [picking, setPicking] = useState(false);
   const setPerm = (kind: "users" | "groups", n: string, a: Access | "none") =>
     setS((x) => {
       const m = { ...x[kind] };
@@ -251,6 +254,8 @@ function ShareEditor({ initial, isNew, volumes, onClose }: { initial: Share; isN
   const pendingClient = s.nfs.enabled ? client.trim() : "";
   const problem = !s.name
     ? "Enter a name for the shared folder"
+    : isNew && where === "existing" && !s.folder
+      ? "Choose the folder to share"
     : nameErr
       ? "The name is not valid"
       : pendingClient && !CLIENT_RE.test(pendingClient)
@@ -308,8 +313,8 @@ function ShareEditor({ initial, isNew, volumes, onClose }: { initial: Share; isN
           <Field label="Name" error={nameErr} hint="This is the name clients see on the network.">
             <Input value={s.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Media" />
           </Field>
-          <Field label="Volume" hint={isNew ? `A folder named "${s.name || "…"}" is created on this volume.` : "The volume of an existing share cannot be changed."}>
-            <Select value={s.volume} disabled={!isNew} onChange={(e) => set("volume", e.target.value)}>
+          <Field label="Volume" hint={isNew ? undefined : "The volume and folder of an existing share cannot be changed."}>
+            <Select value={s.volume} disabled={!isNew} onChange={(e) => setS((x) => ({ ...x, volume: e.target.value, folder: "" }))}>
               {volumes.map((v) => (
                 <option key={v.name} value={v.name}>
                   {v.name}
@@ -317,6 +322,51 @@ function ShareEditor({ initial, isNew, volumes, onClose }: { initial: Share; isN
               ))}
             </Select>
           </Field>
+          {isNew ? (
+            <Field
+              label="Folder"
+              hint={where === "new" ? `A new folder "${s.name || "…"}" is created at the top of ${s.volume}.` : s.folder ? `${s.volume}/${s.folder} is shared; nothing else on the volume.` : "Choose the folder to share."}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <Segmented
+                  value={where}
+                  onChange={(v) => {
+                    setWhere(v);
+                    if (v === "new") set("folder", "");
+                    else setPicking(true);
+                  }}
+                  options={[
+                    { value: "new", label: "New folder" },
+                    { value: "existing", label: "Existing folder" },
+                  ]}
+                />
+                {where === "existing" && (
+                  <Button size="sm" icon={<FolderOpen className="size-3.5" />} onClick={() => setPicking(true)}>
+                    {s.folder ? s.folder : "Choose…"}
+                  </Button>
+                )}
+              </div>
+            </Field>
+          ) : (
+            <Field label="Folder">
+              <div className="font-mono text-[13px] text-zinc-600 dark:text-zinc-300">
+                {s.volume}/{s.folder}
+              </div>
+            </Field>
+          )}
+          {picking && (
+            <FolderChooser
+              volume={s.volume}
+              onClose={() => {
+                setPicking(false);
+                if (!s.folder) setWhere("new");
+              }}
+              onPick={(folder) => {
+                setS((x) => ({ ...x, folder, name: x.name || folder.split("/").pop()!.replace(/[^A-Za-z0-9_.-]/g, "-") }));
+                setPicking(false);
+              }}
+            />
+          )}
           <Field label="Description (optional)">
             <Input value={s.description} onChange={(e) => set("description", e.target.value)} maxLength={200} />
           </Field>
@@ -541,5 +591,67 @@ function PermRow({ icon, title, subtitle, children }: { icon: React.ReactNode; t
       </div>
       {children}
     </div>
+  );
+}
+
+/** Choose a folder on a volume: open folders, then "Share this folder". */
+function FolderChooser({ volume, onPick, onClose }: { volume: string; onPick: (folder: string) => void; onClose: () => void }) {
+  const [path, setPath] = useState("");
+  const list = useQuery({
+    queryKey: ["files", volume, path],
+    queryFn: () => api.get<{ items: { name: string; folder: boolean }[] }>(`/files?${new URLSearchParams({ volume, path })}`),
+  });
+  const folders = (list.data?.items ?? []).filter((i) => i.folder);
+  const parts = path ? path.split("/") : [];
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Choose a folder"
+      description={`On volume ${volume}`}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={!path} onClick={() => onPick(path)}>
+            {path ? `Share ${parts[parts.length - 1]}` : "Open a folder to share it"}
+          </Button>
+        </>
+      }
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-1 text-[13px]">
+        <button type="button" className="font-medium text-brand-600 hover:underline dark:text-brand-400" onClick={() => setPath("")}>
+          {volume}
+        </button>
+        {parts.map((p, i) => (
+          <span key={i} className="flex items-center gap-1">
+            <span className="text-zinc-400">/</span>
+            <button type="button" className="font-medium text-brand-600 hover:underline dark:text-brand-400" onClick={() => setPath(parts.slice(0, i + 1).join("/"))}>
+              {p}
+            </button>
+          </span>
+        ))}
+      </div>
+      <div className="max-h-72 divide-y divide-zinc-100 overflow-y-auto rounded-xl ring-1 ring-zinc-200 dark:divide-white/5 dark:ring-white/10">
+        {list.isLoading ? (
+          <div className="p-4 text-[13px] text-zinc-500">Loading…</div>
+        ) : folders.length === 0 ? (
+          <div className="p-4 text-[13px] text-zinc-500">{path ? "No folders inside. Share this folder, or go back." : "No folders on this volume yet."}</div>
+        ) : (
+          folders.map((f) => (
+            <button
+              key={f.name}
+              type="button"
+              onClick={() => setPath(path ? `${path}/${f.name}` : f.name)}
+              className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13.5px] hover:bg-zinc-50 dark:hover:bg-white/[0.03]"
+            >
+              <FolderOpen className="size-4 shrink-0 text-amber-500" />
+              <span className="min-w-0 flex-1 truncate">{f.name}</span>
+            </button>
+          ))
+        )}
+      </div>
+    </Modal>
   );
 }

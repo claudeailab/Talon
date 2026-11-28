@@ -468,3 +468,17 @@ def test_raid_log(client):
     assert any(e["source"] == "Talon" and "logged" in e["message"] for e in log["items"])
     assert [e["ts"] for e in log["items"]] == sorted(e["ts"] for e in log["items"])
     assert client.get("/api/raid/nothere/log").status_code == 404
+
+
+def test_share_an_existing_folder_inside_a_volume(client):
+    assert client.post("/api/files/folder", json={"volume": "tank", "path": "", "name": "Family"}).status_code == 200
+    assert client.post("/api/files/folder", json={"volume": "tank", "path": "Family", "name": "Photos"}).status_code == 200
+    r = client.post("/api/shares", json={"name": "Photos", "volume": "tank", "folder": "Family/Photos"})
+    assert r.status_code == 200, r.text
+    s = next(x for x in client.get("/api/shares").json() if x["name"] == "Photos")
+    assert s["folder"] == "Family/Photos" and s["path"].endswith("/Family/Photos")
+    assert "/Family/Photos" in client.app.state.nas.p.smb_conf.split("[Photos]")[1].split("\n")[1]
+    # the same folder cannot be shared twice; no hidden folders or ../
+    assert client.post("/api/shares", json={"name": "Pics", "volume": "tank", "folder": "Family/Photos"}).status_code == 400
+    assert client.post("/api/shares", json={"name": "Up", "volume": "tank", "folder": "../etc"}).status_code == 400
+    assert client.post("/api/shares", json={"name": "Hid", "volume": "tank", "folder": ".recycle"}).status_code == 400

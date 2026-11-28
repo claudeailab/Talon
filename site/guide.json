@@ -521,7 +521,7 @@
      {
       "steps": [
        "On the [Shared Folders](/shares) page, click **New share**.",
-       "**General**: enter the **Name** that people see on the network, pick the **Volume** and optionally a **Description**. A folder with this name is created on the volume.",
+       "**General**: enter the **Name** that people see on the network and pick the **Volume**. Under **Folder**, choose **New folder** (a folder with the share's name is created at the top of the volume) or **Existing folder** to share a folder that is already there, at any depth, for example Media/Photos: only that folder is shared, nothing else on the volume. Optionally add a **Description**.",
        "**Permissions**: **Guests** (anyone on the network, without a password) can get **Read** at most. Below are two tabs: **Users** and **Groups** (with **All NAS users** at the top). Give each **No access**, **Read** or **Read & write**. Search and **Only with access** help with many users. Someone with access directly and through a group gets the higher of the two.",
        "**SMB**: for Windows, macOS, Linux, Android and iOS. On by default. Options below.",
        "**NFS**: for Linux, Kodi, VMware ESXi and Proxmox. Options below. Turn on the **NFS** service under [Services](/services) first.",
