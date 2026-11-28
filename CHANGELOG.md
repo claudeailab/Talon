@@ -1,3 +1,6 @@
+## 1.0.198
+- RAID and Volumes: syncing disks drop the word "syncing" (the animation shows it), so four disks fit on one line
+
 ## 1.0.197
 - Time fields are now time pickers: click the time, then the hour and the minute
 
