@@ -185,6 +185,31 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    private struct Found: Decodable {
+        struct Hit: Decodable { let path: [String]; let folder: Bool; let size: Int64?; let modified: Double? }
+        let results: [Hit]
+        let more: Bool
+    }
+
+    /// Files and folders whose name contains the text, in a folder and below it, found by
+    /// the NAS (?search=); `more` when it stopped early (many matches or a very large folder).
+    func search(_ text: String, in path: [String]) async throws -> (items: [DavItem], more: Bool) {
+        var r = request("GET", path, dir: true)
+        guard var c = URLComponents(url: r.url!, resolvingAgainstBaseURL: false) else { return ([], false) }
+        c.queryItems = [URLQueryItem(name: "search", value: text)]
+        r.url = c.url
+        let (data, resp) = try await send(r)
+        try ok(data, resp)
+        guard let f = try? JSONDecoder().decode(Found.self, from: data) else {
+            throw DavError.unreachable("This NAS cannot search yet. Update Talon to the latest version.")
+        }
+        let items = f.results.map { h in
+            DavItem(name: h.path.last ?? "", path: h.path, isDir: h.folder, size: h.size,
+                    modified: h.modified.map { Date(timeIntervalSince1970: $0) })
+        }
+        return (items, f.more)
+    }
+
     private static let thumbs = NSCache<NSString, UIImage>()
 
     /// A picture's small preview, made by the NAS (?thumb=); nil when it has none.

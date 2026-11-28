@@ -7,6 +7,9 @@ users have no password Talon knows). Each user sees the shared folders they may
 open, with the same Read or Read & write access as over SMB, including folder
 permissions. Deleted files go to the shared folder's recycle bin when it is on.
 
+The iPhone app also asks for picture previews (GET ?thumb=<size>) and searches by name
+(GET <folder>/?search=<text>, JSON).
+
 Implements what clients use: OPTIONS, PROPFIND (depth 0 and 1), GET/HEAD (with
 ranges), PUT, DELETE, MKCOL, MOVE, COPY, PROPPATCH and LOCK/UNLOCK (advisory, for
 Windows and macOS Finder)."""
@@ -24,6 +27,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from collections import deque
 from typing import Dict, List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
@@ -31,7 +35,7 @@ from starlette.requests import Request
 
 from . import thumbs
 from .folderperms import has_default_acl
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse, JSONResponse, Response
 
 
 PREFIX = "/dav"
@@ -42,6 +46,8 @@ VOLUME_PREFIX = "Volume "
 ORDER = {"none": 0, "ro": 1, "rw": 2}
 AUTH_CACHE_SECONDS = 300
 FAIL_LIMIT, FAIL_WINDOW = 10, 300
+# a search stops after this many matches or seconds, so a huge volume cannot keep the NAS busy
+SEARCH_MAX, SEARCH_SECONDS = 200, 8
 
 
 class DavError(Exception):
@@ -133,6 +139,8 @@ class WebDav:
             return self._options()
         if m == "PROPFIND":
             return await self._propfind(req, user, rel)
+        if m == "GET" and "search" in req.query_params:
+            return await self._search(user, rel, req.query_params.get("search", ""))
         if m == "GET" and req.query_params.get("thumb"):
             return await self._thumb(user, rel, req.query_params.get("thumb", "64"))
         if m in ("GET", "HEAD"):
@@ -356,6 +364,67 @@ class WebDav:
             ET.SubElement(ET.SubElement(le, "{DAV:}locktype"), "{DAV:}write")
             ET.SubElement(ps, "{DAV:}status").text = "HTTP/1.1 200 OK"
         return _xml(root)
+
+    # ------------------------------------------------------------ search (?search=<text>)
+    async def _search(self, user: str, parts: List[str], query: str) -> Response:
+        """Files and folders whose name contains the text, in a folder and everything below it
+        (or in everything the user may open), nearest first. Same access as browsing."""
+        q = query.strip().lower()
+        if len(q) < 2:
+            raise DavError(400, "Type at least 2 characters")
+        roots: List[Tuple[List[str], str, dict, str]] = []
+        if not parts:
+            # volumes first (administrators): a shared folder inside one is then not searched twice
+            for name, (share, a) in sorted(self._shares(user).items(),
+                                           key=lambda x: (not x[0].startswith(VOLUME_PREFIX), x[0].lower())):
+                roots.append(([name], share["path"], share, a))
+        else:
+            target, share, a = self._resolve(user, parts)
+            if not os.path.isdir(target):
+                raise DavError(404, "Not found")
+            roots.append(([share["name"]] + parts[1:], target, share, a))
+        found, more = await _threaded(self._find, user, roots, q)
+        return JSONResponse({"results": found, "more": more})
+
+    def _find(self, user: str, roots: List[Tuple[List[str], str, dict, str]], q: str) -> Tuple[List[dict], bool]:
+        out: List[dict] = []
+        done: List[str] = []
+        admin = self._admin(user)
+        deadline = time.monotonic() + SEARCH_SECONDS
+        for base, path, share, access in roots:
+            real = os.path.realpath(path)
+            if any(real == d or real.startswith(d + os.sep) for d in done):
+                continue
+            done.append(real)
+            share_root = os.path.realpath(share["path"])
+            todo = deque([(base, path)])
+            while todo:
+                if time.monotonic() > deadline:
+                    return out, True
+                where, folder = todo.popleft()
+                try:
+                    with os.scandir(folder) as it:
+                        entries = sorted(it, key=lambda e: e.name.lower())
+                except OSError:
+                    continue
+                for e in entries:
+                    if e.name in HIDDEN or e.name.startswith(".talon-upload-"):
+                        continue
+                    try:
+                        st = e.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    is_dir = _isdir(st)
+                    if is_dir and not admin and self._folder_access(user, share, share_root, e.path, access) == "none":
+                        continue                                  # a folder with custom permissions
+                    if q in e.name.lower():
+                        out.append({"path": where + [e.name], "folder": is_dir,
+                                    "size": None if is_dir else st.st_size, "modified": st.st_mtime})
+                        if len(out) >= SEARCH_MAX:
+                            return out, True
+                    if is_dir:
+                        todo.append((where + [e.name], e.path))
+        return out, False
 
     # ------------------------------------------------------------ previews (?thumb=<size>)
     async def _thumb(self, user: str, parts: List[str], size: str) -> Response:

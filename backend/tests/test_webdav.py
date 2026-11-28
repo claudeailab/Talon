@@ -78,6 +78,12 @@ def test_folder_permissions(client):
     # renaming keeps the rule
     assert client.post("/api/files/rename", json={"volume": vol["volume"], "path": f"{folder}/Salaries", "name": "Pay"}).status_code == 200
     assert client.get("/api/folder-perms", params={"volume": vol["volume"], "path": f"{folder}/Pay"}).json()["custom"]["users"] == {"zoe": "rw"}
+    # search finds only what each user may open
+    found = client.get("/dav/Documents/?search=PAY", headers=z).json()
+    assert found["results"][0]["path"] == ["Documents", "Pay"] and found["results"][0]["folder"] is True
+    assert ["Documents", "Pay", "pay.txt"] in [r["path"] for r in found["results"]] and found["more"] is False
+    assert client.get("/dav/?search=pay", headers=m).json()["results"] == []
+    assert client.get("/dav/?search=p", headers=z).status_code == 400
 
 
 def test_administrators_also_see_whole_volumes(client):

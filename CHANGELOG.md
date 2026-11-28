@@ -1,3 +1,6 @@
+## 1.0.206
+- iPhone app: search files and folders by name
+
 ## 1.0.205
 - Shorter WebDAV description
 

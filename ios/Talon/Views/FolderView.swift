@@ -20,6 +20,11 @@ struct FolderView: View {
     @State private var uploading: (done: Int, total: Int)?
     @State private var deleting: DavItem?
     @State private var errorAlert: String?
+    @State private var query = ""
+    @State private var found: (items: [DavItem], more: Bool)?
+    @State private var searchError: String?
+
+    private var searching: Bool { query.trimmingCharacters(in: .whitespaces).count >= 2 }
 
     private var inShare: Bool { !path.isEmpty }
 
@@ -30,10 +35,18 @@ struct FolderView: View {
     }
 
     var body: some View {
+        if let only = onlyOne {
+            // just one volume or shared folder: open it straight away
+            FolderView(path: only.path, title: only.name)
+        } else {
+            folder
+        }
+    }
+
+    private var folder: some View {
         Group {
-            if let only = onlyOne {
-                // just one volume or shared folder: open it straight away
-                FolderView(path: only.path, title: only.name)
+            if searching {
+                results
             } else if let items {
                 if items.isEmpty {
                     empty
@@ -52,6 +65,10 @@ struct FolderView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(path.isEmpty ? .large : .inline)
+        .searchable(text: $query, prompt: path.isEmpty ? "Search all files" : "Search in \(title)")
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+        .task(id: query) { await search() }
         .refreshable { await load() }
         .task { if items == nil { await load() } }
         .toolbar {
@@ -135,6 +152,65 @@ struct FolderView: View {
         }
     }
 
+    /// search results: each with the folder it is in
+    @ViewBuilder
+    private var results: some View {
+        if let found {
+            if found.items.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 36)).foregroundStyle(.secondary)
+                    Text("No results").font(.headline)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(found.items) { item in
+                        hit(item)
+                    }
+                    if found.more {
+                        Text("Showing the first \(found.items.count). Type more to narrow it down.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .listStyle(.plain)
+            }
+        } else if let searchError {
+            failure(searchError)
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func hit(_ item: DavItem) -> some View {
+        let place = item.path.dropLast().joined(separator: " › ")
+        if item.isDir {
+            NavigationLink {
+                FolderView(path: item.path, title: item.name)
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).lineLimit(1)
+                        Text(place).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    }
+                } icon: {
+                    Image(systemName: "folder.fill").foregroundStyle(.tint)
+                }
+            }
+        } else {
+            Button { Task { await open(item) } } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).lineLimit(1).foregroundStyle(.primary)
+                        Text(place).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    }
+                } icon: {
+                    FileThumb(item: item)
+                }
+            }
+        }
+    }
+
     private func detail(_ item: DavItem) -> String {
         var parts: [String] = []
         if let s = item.size { parts.append(ByteCountFormatter.string(fromByteCount: s, countStyle: .file)) }
@@ -209,6 +285,22 @@ struct FolderView: View {
             error = nil
         } catch {
             if items == nil { self.error = error.localizedDescription }
+        }
+    }
+
+    /// asks the NAS once typing pauses
+    private func search() async {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        guard text.count >= 2, let dav else { found = nil; searchError = nil; return }
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        guard !Task.isCancelled else { return }
+        found = nil
+        searchError = nil
+        do {
+            let r = try await dav.search(text, in: path)
+            if !Task.isCancelled { found = r }
+        } catch {
+            if !Task.isCancelled { searchError = error.localizedDescription }
         }
     }
 
