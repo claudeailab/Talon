@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { clock, Dot, Halo, useEasedProgress } from "./halo";
+import { clock, Halo, useEasedProgress } from "./halo";
 
 const EVENT = "talon-restart";
 type Health = { version: string; started: number };
@@ -92,15 +92,6 @@ export function RestartOverlay() {
       steps={STEPS}
       step={step}
       within={within}
-      footer={
-        !back && (
-          <>
-            Shared folders are back when the NAS is
-            <Dot />
-            This page reconnects by itself
-          </>
-        )
-      }
     />
   );
 }

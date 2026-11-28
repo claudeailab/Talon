@@ -1,3 +1,7 @@
+## 1.0.199
+- Update and restart screens: no more line of notes at the bottom
+- New screenshots: time pickers, picture previews in the Browser
+
 ## 1.0.198
 - RAID and Volumes: syncing disks drop the word "syncing" (the animation shows it), so four disks fit on one line
 

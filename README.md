@@ -97,7 +97,7 @@ Click a screenshot to open the [gallery](https://claudeailab.github.io/Talon/scr
     <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#raid-wizard"><img src="docs/screenshots/raid-wizard.png" alt="RAID wizard"></a><br><sub>RAID wizard</sub></td>
   </tr>
   <tr>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#files"><img src="docs/screenshots/files.png" alt="Browser: volumes, USB disks and OneDrive"></a><br><sub>Browser: volumes, USB disks and OneDrive</sub></td>
+    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#files"><img src="docs/screenshots/files.png" alt="Browser with picture previews"></a><br><sub>Browser with picture previews</sub></td>
     <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#recycle-bin"><img src="docs/screenshots/recycle-bin.png" alt="Recycle bin"></a><br><sub>Recycle bin</sub></td>
   </tr>
   <tr>

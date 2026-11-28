@@ -6,7 +6,7 @@ import { cx } from "../lib/format";
 import { useFollow } from "../lib/hooks";
 import type { UpdateStatus } from "../lib/types";
 import { Button } from "./ui";
-import { clock, Dot, Halo, useEasedProgress } from "./halo";
+import { clock, Halo, useEasedProgress } from "./halo";
 
 const STEPS: { id: string; label: string; doing: string }[] = [
   { id: "download", label: "Download", doing: "Downloading the update" },
@@ -92,18 +92,6 @@ export function UpdateOverlay() {
       steps={failed ? undefined : STEPS.map((s) => s.label)}
       step={idx}
       within={within}
-      footer={
-        !failed &&
-        !done && (
-          <>
-            Shared folders stay available
-            <Dot />
-            Rolls back by itself if anything fails
-            <Dot />
-            You can close this page
-          </>
-        )
-      }
     >
       {failed && st.error && (
         <div className="relative mt-6 w-full max-w-md rounded-2xl bg-rose-500/10 px-4 py-3 text-left text-[13px] text-rose-200 ring-1 ring-rose-400/25">{st.error}</div>
