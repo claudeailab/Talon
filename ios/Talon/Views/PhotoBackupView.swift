@@ -27,11 +27,11 @@ struct PhotoBackupView: View {
                 .disabled(backup.running)
                 Toggle(isOn: $backup.videos) { Label("Videos too", systemImage: "film") }
                     .disabled(backup.running)
-                Toggle(isOn: $backup.automatic) { Label("Back up new photos when the app opens", systemImage: "arrow.clockwise") }
+                Toggle(isOn: $backup.automatic) { Label("Back up automatically", systemImage: "arrow.clockwise") }
             } header: {
                 Text("Settings")
             } footer: {
-                Text("Sorted by year and month, in the NAS's date format.")
+                Text("Sorted by year and month. Automatic: when the app opens, and while the iPhone charges.")
             }
             Section {
                 if backup.running {
@@ -133,6 +133,7 @@ struct PhotoBackupView: View {
     private var subline: String {
         if case let .failed(text) = backup.state { return text }
         var s = "\(backup.backedUp) of \(backup.inLibrary) backed up"
+        if backup.waiting > 0 { s += " · \(backup.waiting) uploading in the background" }
         if let last = backup.lastRun { s += " · last \(last.formatted(date: .abbreviated, time: .shortened))" }
         return allowed ? s : "Allow it under Settings → Talon → Photos."
     }

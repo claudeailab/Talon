@@ -184,6 +184,14 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    /// The request for an upload that iOS sends in the background (BackgroundUploader).
+    func uploadRequest(_ path: [String], modified: Date?) -> URLRequest {
+        var r = request("PUT", path)
+        r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        if let modified { r.setValue(String(Int(modified.timeIntervalSince1970)), forHTTPHeaderField: "X-OC-MTime") }
+        return r
+    }
+
     /// Creates a folder; an existing one is fine.
     func makeFolder(_ path: [String]) async throws {
         let (data, resp) = try await send(request("MKCOL", path, dir: true))

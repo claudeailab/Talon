@@ -43,10 +43,20 @@ for a year and for TestFlight). Connect the iPhone, select it at the top and pre
 **Run**. On the iPhone, allow the developer under **Settings → General → VPN & Device
 Management** the first time.
 
-## Limits
+## Backing up without opening the app
 
-iPhone stops apps shortly after you leave them, so a large first backup needs Talon to
-stay open; the screen stays on while it runs. Later backups only send the new photos.
+With **Back up automatically** on:
+- the app sends new photos each time it opens;
+- iOS wakes the app in the background now and then, usually at night while the iPhone
+  charges, to queue new photos; iOS then uploads them by itself, also with the app closed.
+
+For a fixed moment, use the **Shortcuts** app: **Automation → New → Charger is connected**
+(or a time of day, arriving home…) **→ Run immediately → Back up photos (Talon)**. Each run
+queues the new photos and iOS uploads them in the background.
+
+iOS decides when background work runs: not in Low Power Mode, not after the app was
+swiped away in the app switcher (open it once again), and only with Background App
+Refresh on for Talon. A service token (see below) keeps Cloudflare from interrupting it.
 
 ## Behind Cloudflare
 

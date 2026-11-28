@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct TalonApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var session = Session()
 
     var body: some Scene {
@@ -40,8 +41,10 @@ struct RootView: View {
                 }
             }
             .onChange(of: phase) { p in
-                // "back up when the app opens"
-                if p == .active, backup.automatic, !backup.folder.isEmpty { backup.start(client) }
+                guard backup.automatic, !backup.folder.isEmpty else { return }
+                // new photos when the app opens; and iOS may wake the app later (while charging)
+                if p == .active { backup.start(client) }
+                if p == .background { BackgroundBackup.schedule() }
             }
         } else {
             NavigationStack { ConnectView() }

@@ -29,6 +29,8 @@ final class PhotoBackup: ObservableObject {
         didSet { UserDefaults.standard.set(automatic, forKey: "backup.auto") }
     }
     @Published private(set) var lastRun: Date? = UserDefaults.standard.object(forKey: "backup.last") as? Date
+    /// photos handed to iOS that it is still uploading in the background
+    @Published private(set) var waiting = 0
 
     private var task: Task<Void, Never>?
     private var uploaded: Set<String> = []
@@ -46,8 +48,12 @@ final class PhotoBackup: ObservableObject {
         return dir.appendingPathComponent("backup-\(String(safe)).json")
     }
 
+    private func key(_ account: Account) -> String {
+        "\(account.server.absoluteString)|\(account.user)|\(folder.joined(separator: "/"))"
+    }
+
     private func load(_ account: Account) {
-        let key = "\(account.server.absoluteString)|\(account.user)|\(folder.joined(separator: "/"))"
+        let key = key(account)
         guard key != storeKey else { return }
         storeKey = key
         if let data = try? Data(contentsOf: storeURL(key)), let ids = try? JSONDecoder().decode([String].self, from: data) {
@@ -84,6 +90,20 @@ final class PhotoBackup: ObservableObject {
         let all = assets()
         inLibrary = all.count
         backedUp = all.filter { uploaded.contains($0.localIdentifier) }.count
+        waiting = await BackgroundUploader.shared.pendingAssets().count
+    }
+
+    /// A background upload finished (BackgroundUploader): the photo is on the NAS.
+    func markUploaded(_ id: String, store: String) {
+        if store == storeKey {
+            if uploaded.insert(id).inserted { backedUp += 1 }
+            waiting = max(0, waiting - 1)
+            save()
+            return
+        }
+        var ids = Set((try? JSONDecoder().decode([String].self, from: Data(contentsOf: storeURL(store)))) ?? [])
+        ids.insert(id)
+        if let data = try? JSONEncoder().encode(Array(ids)) { try? data.write(to: storeURL(store), options: .atomic) }
     }
 
     static func authorize() async -> Bool {
@@ -120,7 +140,8 @@ final class PhotoBackup: ObservableObject {
             return
         }
         let format = client.dateFormat
-        let todo = assets().filter { !uploaded.contains($0.localIdentifier) }
+        let pending = await BackgroundUploader.shared.pendingAssets()
+        let todo = assets().filter { !uploaded.contains($0.localIdentifier) && !pending.contains($0.localIdentifier) }
         total = todo.count
         state = .running
         // keep going for a while when the app goes to the background, and keep the screen on
@@ -135,32 +156,9 @@ final class PhotoBackup: ObservableObject {
         do {
             for asset in todo {
                 try Task.checkCancellation()
-                guard let resource = Self.original(asset) else { done += 1; continue }
-                let date = asset.creationDate ?? Date()
-                let year = String(Calendar.current.component(.year, from: date))
-                let dir = folder + [year, Self.monthFolder(date, format: format)]
-                for i in folder.count..<dir.count {
-                    let p = Array(dir[0...i])
-                    let key = p.joined(separator: "/")
-                    if !made.contains(key) { try await client.makeFolder(p); made.insert(key) }
-                }
-                current = resource.originalFilename
-                let file = try await Self.export(resource)
-                defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-                let size = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber)?.int64Value
-                let name = resource.originalFilename
-                let there = try await client.size(of: dir + [name])
-                if there == nil {
-                    try await client.upload(file, to: dir + [name], modified: date)
-                } else if there != size {
-                    // a different photo with the same name is there already (another phone, a reset counter)
-                    let ext = (name as NSString).pathExtension
-                    let base = (name as NSString).deletingPathExtension
-                    let tag = String(asset.localIdentifier.prefix(8))
-                    let other = ext.isEmpty ? "\(base)-\(tag)" : "\(base)-\(tag).\(ext)"
-                    if try await client.size(of: dir + [other]) != size {
-                        try await client.upload(file, to: dir + [other], modified: date)
-                    }
+                if let job = try await prepare(asset, client, format, &made, keep: false) {
+                    defer { try? FileManager.default.removeItem(at: job.file.deletingLastPathComponent()) }
+                    try await client.upload(job.file, to: job.path, modified: job.date)
                 }
                 uploaded.insert(asset.localIdentifier)
                 done += 1
@@ -179,6 +177,86 @@ final class PhotoBackup: ObservableObject {
             state = (error as? URLError)?.code == .cancelled ? .idle : .failed(error.localizedDescription)
         }
         current = ""
+    }
+
+    // MARK: without opening the app
+
+    /// Finds new photos and hands them to iOS, which uploads them even after the app is
+    /// closed. Called by iOS in the background (at night, while charging) and by the
+    /// Shortcuts action "Back up photos"; stops at the deadline. Returns how many were queued.
+    func queueNewPhotos(until deadline: Date, force: Bool = false) async -> Int {
+        guard force || automatic, !folder.isEmpty, !running,
+              PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading,
+              let client = SavedAccount.client() else { return 0 }
+        account = client.account
+        load(client.account)
+        do { _ = try await client.list(folder) } catch { return 0 }
+        let format = client.dateFormat
+        let pending = await BackgroundUploader.shared.pendingAssets()
+        let todo = assets().filter { !uploaded.contains($0.localIdentifier) && !pending.contains($0.localIdentifier) }
+        var made = Set<String>()
+        var queued = 0
+        for asset in todo {
+            if Date() > deadline || Task.isCancelled || queued >= 500 { break }
+            do {
+                guard let job = try await prepare(asset, client, format, &made, keep: true) else { continue }
+                BackgroundUploader.shared.enqueue(job.file, request: client.uploadRequest(job.path, modified: job.date),
+                                                  asset: asset.localIdentifier, store: storeKey)
+                queued += 1
+            } catch {
+                break
+            }
+        }
+        save()
+        current = ""
+        waiting = pending.count + queued
+        if queued > 0 {
+            lastRun = Date()
+            UserDefaults.standard.set(lastRun, forKey: "backup.last")
+        }
+        return queued
+    }
+
+    private struct Job { let file: URL; let path: [String]; let date: Date }
+
+    /// Makes the photo's folders and copies it out of the library. nil when the NAS has it
+    /// already (it then counts as backed up), else the file and where it goes.
+    private func prepare(_ asset: PHAsset, _ client: DavClient, _ format: String, _ made: inout Set<String>,
+                         keep: Bool) async throws -> Job? {
+        guard let resource = Self.original(asset) else {
+            uploaded.insert(asset.localIdentifier)
+            return nil
+        }
+        let date = asset.creationDate ?? Date()
+        let year = String(Calendar.current.component(.year, from: date))
+        let dir = folder + [year, Self.monthFolder(date, format: format)]
+        for i in folder.count..<dir.count {
+            let p = Array(dir[0...i])
+            let key = p.joined(separator: "/")
+            if !made.contains(key) { try await client.makeFolder(p); made.insert(key) }
+        }
+        current = resource.originalFilename
+        let file = try await Self.export(resource, keep: keep)
+        let size = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber)?.int64Value
+        let name = resource.originalFilename
+        var target = dir + [name]
+        if let there = try await client.size(of: target) {
+            // the same photo is there already, or a different one with the same name
+            // (another phone, a reset counter): that one gets the photo's own tag
+            let ext = (name as NSString).pathExtension
+            let base = (name as NSString).deletingPathExtension
+            let tag = String(asset.localIdentifier.prefix(8))
+            let other = dir + [ext.isEmpty ? "\(base)-\(tag)" : "\(base)-\(tag).\(ext)"]
+            var same = there == size
+            if !same { same = try await client.size(of: other) == size }
+            if same {
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+                uploaded.insert(asset.localIdentifier)
+                return nil
+            }
+            target = other
+        }
+        return Job(file: file, path: target, date: date)
     }
 
     /// The month's folder, written like Settings → Date format on the NAS without the day:
@@ -203,8 +281,12 @@ final class PhotoBackup: ObservableObject {
     }
 
     /// Copies the file out of the photo library (downloading it from iCloud when needed).
-    private static func export(_ resource: PHAssetResource) async throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    /// keep: for a background upload, in a folder iOS does not clean up meanwhile.
+    private static func export(_ resource: PHAssetResource, keep: Bool) async throws -> URL {
+        let base = keep
+            ? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("uploads", isDirectory: true)
+            : FileManager.default.temporaryDirectory
+        let dir = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(resource.originalFilename)
         let opts = PHAssetResourceRequestOptions()

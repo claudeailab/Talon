@@ -141,3 +141,17 @@ final class Session: ObservableObject {
         account = nil
     }
 }
+
+/// The signed-in NAS for work that runs without the app's screens (background backups,
+/// the Shortcuts action): from the same saved settings and Keychain as the app.
+enum SavedAccount {
+    static func load() -> Account? {
+        guard let data = UserDefaults.standard.data(forKey: "account") else { return nil }
+        return try? JSONDecoder().decode(Account.self, from: data)
+    }
+
+    static func client() -> DavClient? {
+        guard let a = load(), let pw = Keychain.get("password") else { return nil }
+        return DavClient(account: a, password: pw, access: CloudflareAccess.load())
+    }
+}

@@ -1,3 +1,6 @@
+## 1.0.193
+- iPhone app: photos back up without opening the app (in the background while charging, or with a Shortcuts automation)
+
 ## 1.0.192
 - Browser: pictures show a preview in the list, and a new Thumbnails view shows them large
 - iPhone app: opens the only volume or shared folder straight away
