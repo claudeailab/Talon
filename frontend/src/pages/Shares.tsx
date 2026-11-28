@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { FormHint } from "../components/rows";
 import { cx, sameValue } from "../lib/format";
 import { useAction } from "../lib/hooks";
+import { Stepper } from "../components/storage";
 import type { Access, Group, Share, User, Volume } from "../lib/types";
 import {
   Badge,
@@ -53,7 +54,8 @@ export default function SharesPage() {
   const host = useQuery({ queryKey: ["system"], queryFn: () => api.get<{ hostname: string; addresses: { address: string; family: number }[] }>("/system") });
   // <name>.local only works with Bonjour on (Services); without it, macOS uses the IP address too
   const services = useQuery({ queryKey: ["services"], queryFn: () => api.get<{ id: string; active: boolean }[]>("/services") });
-  const [edit, setEdit] = useState<{ share: Share; isNew: boolean } | null>(null);
+  const [edit, setEdit] = useState<Share | null>(null);
+  const [wizard, setWizard] = useState(false);
   const [del, setDel] = useState<Share | null>(null);
   const remove = useAction((n: string) => api.del(`/shares/${n}`), {
     success: "Share deleted. Its files were kept on the volume.",
@@ -72,7 +74,7 @@ export default function SharesPage() {
         title="Shared Folders"
         description="Folders shared over the network"
         actions={
-          <Button variant="primary" icon={<Plus className="size-4" />} disabled={!mounted.length} onClick={() => setEdit({ share: blank(mounted[0].name), isNew: true })}>
+          <Button variant="primary" icon={<Plus className="size-4" />} disabled={!mounted.length} onClick={() => setWizard(true)}>
             New share
           </Button>
         }
@@ -89,11 +91,12 @@ export default function SharesPage() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {shares.data.map((s) => (
-            <ShareCard key={s.name} s={s} ip={ip} mac={bonjour ? `${hostname}.local` : ip} onEdit={() => setEdit({ share: s, isNew: false })} onDelete={() => setDel(s)} />
+            <ShareCard key={s.name} s={s} ip={ip} mac={bonjour ? `${hostname}.local` : ip} onEdit={() => setEdit(s)} onDelete={() => setDel(s)} />
           ))}
         </div>
       )}
-      {edit && <ShareEditor initial={edit.share} isNew={edit.isNew} volumes={mounted} onClose={() => setEdit(null)} />}
+      {edit && <ShareEditor initial={edit} onClose={() => setEdit(null)} />}
+      {wizard && <ShareWizard volumes={mounted} onClose={() => setWizard(false)} />}
       <ConfirmDialog
         open={!!del}
         onClose={() => setDel(null)}
@@ -222,7 +225,7 @@ function AccessPicker({ value, onChange }: { value: Access | "none"; onChange: (
   );
 }
 
-function ShareEditor({ initial, isNew, volumes, onClose }: { initial: Share; isNew: boolean; volumes: Volume[]; onClose: () => void }) {
+function ShareEditor({ initial, onClose }: { initial: Share; onClose: () => void }) {
   const [s, setS] = useState<Share>(structuredClone(initial));
   const [tab, setTab] = useState<"general" | "perm" | "smb" | "nfs">("general");
   const [client, setClient] = useState("");
@@ -234,15 +237,12 @@ function ShareEditor({ initial, isNew, volumes, onClose }: { initial: Share; isN
     const h = client.trim();
     return h && s.nfs.enabled && CLIENT_RE.test(h) ? { ...s, nfs: { ...s.nfs, clients: [...s.nfs.clients, { host: h, access: "rw" as const }] } } : s;
   };
-  const save = useAction(() => (isNew ? api.post("/shares", body()) : api.put(`/shares/${initial.name}`, body())), {
-    success: isNew ? `Share ${s.name} created` : "Share saved",
+  const save = useAction(() => api.put(`/shares/${initial.name}`, body()), {
+    success: "Share saved",
     invalidate: ["shares", "volumes"],
     onSuccess: onClose,
   });
   const set = <K extends keyof Share>(k: K, v: Share[K]) => setS((x) => ({ ...x, [k]: v }));
-  // new share: a new folder named like it, or a folder that is already on the volume
-  const [where, setWhere] = useState<"new" | "existing">("new");
-  const [picking, setPicking] = useState(false);
   const setPerm = (kind: "users" | "groups", n: string, a: Access | "none") =>
     setS((x) => {
       const m = { ...x[kind] };
@@ -254,8 +254,6 @@ function ShareEditor({ initial, isNew, volumes, onClose }: { initial: Share; isN
   const pendingClient = s.nfs.enabled ? client.trim() : "";
   const problem = !s.name
     ? "Enter a name for the shared folder"
-    : isNew && where === "existing" && !s.folder
-      ? "Choose the folder to share"
     : nameErr
       ? "The name is not valid"
       : pendingClient && !CLIENT_RE.test(pendingClient)
@@ -277,7 +275,7 @@ function ShareEditor({ initial, isNew, volumes, onClose }: { initial: Share; isN
       open
       onClose={onClose}
       size="lg"
-      title={isNew ? "New shared folder" : `Edit ${initial.name}`}
+      title={`Edit ${initial.name}`}
       footer={
         <>
           <FormHint text={problem} />
@@ -287,10 +285,10 @@ function ShareEditor({ initial, isNew, volumes, onClose }: { initial: Share; isN
           <Button
             variant="primary"
             loading={save.isPending}
-            disabled={!!problem || (!isNew && sameValue(s, initial) && !pendingClient)}
+            disabled={!!problem || (sameValue(s, initial) && !pendingClient)}
             onClick={() => save.mutate()}
           >
-            {isNew ? "Create share" : "Save"}
+            Save
           </Button>
         </>
       }
@@ -310,63 +308,14 @@ function ShareEditor({ initial, isNew, volumes, onClose }: { initial: Share; isN
 
       {tab === "general" && (
         <div className="space-y-4">
-          <Field label="Name" error={nameErr} hint="This is the name clients see on the network.">
+          <Field label="Name" error={nameErr} hint="What people see on the network">
             <Input value={s.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Media" />
           </Field>
-          <Field label="Volume" hint={isNew ? undefined : "The volume and folder of an existing share cannot be changed."}>
-            <Select value={s.volume} disabled={!isNew} onChange={(e) => setS((x) => ({ ...x, volume: e.target.value, folder: "" }))}>
-              {volumes.map((v) => (
-                <option key={v.name} value={v.name}>
-                  {v.name}
-                </option>
-              ))}
-            </Select>
+          <Field label="Folder">
+            <div className="font-mono text-[13px] text-zinc-600 dark:text-zinc-300">
+              {s.volume}/{s.folder}
+            </div>
           </Field>
-          {isNew ? (
-            <Field
-              label="Folder"
-              hint={where === "new" ? `A new folder "${s.name || "…"}" is created at the top of ${s.volume}.` : s.folder ? `${s.volume}/${s.folder} is shared; nothing else on the volume.` : "Choose the folder to share."}
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <Segmented
-                  value={where}
-                  onChange={(v) => {
-                    setWhere(v);
-                    if (v === "new") set("folder", "");
-                    else setPicking(true);
-                  }}
-                  options={[
-                    { value: "new", label: "New folder" },
-                    { value: "existing", label: "Existing folder" },
-                  ]}
-                />
-                {where === "existing" && (
-                  <Button size="sm" icon={<FolderOpen className="size-3.5" />} onClick={() => setPicking(true)}>
-                    {s.folder ? s.folder : "Choose…"}
-                  </Button>
-                )}
-              </div>
-            </Field>
-          ) : (
-            <Field label="Folder">
-              <div className="font-mono text-[13px] text-zinc-600 dark:text-zinc-300">
-                {s.volume}/{s.folder}
-              </div>
-            </Field>
-          )}
-          {picking && (
-            <FolderChooser
-              volume={s.volume}
-              onClose={() => {
-                setPicking(false);
-                if (!s.folder) setWhere("new");
-              }}
-              onPick={(folder) => {
-                setS((x) => ({ ...x, folder, name: x.name || folder.split("/").pop()!.replace(/[^A-Za-z0-9_.-]/g, "-") }));
-                setPicking(false);
-              }}
-            />
-          )}
           <Field label="Description (optional)">
             <Input value={s.description} onChange={(e) => set("description", e.target.value)} maxLength={200} />
           </Field>
@@ -594,64 +543,216 @@ function PermRow({ icon, title, subtitle, children }: { icon: React.ReactNode; t
   );
 }
 
-/** Choose a folder on a volume: open folders, then "Share this folder". */
-function FolderChooser({ volume, onPick, onClose }: { volume: string; onPick: (folder: string) => void; onClose: () => void }) {
+/* ================================================================ new share: a wizard */
+
+const SHARE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+const WIZARD_STEPS = ["Folder", "Who can open it", "Done"];
+
+/** New share in three steps: the folder, who may open it, a summary. Everything else
+ *  (guests, NFS, Time Machine…) has good defaults and is changed later with Edit. */
+function ShareWizard({ volumes, onClose }: { volumes: Volume[]; onClose: () => void }) {
+  const [step, setStep] = useState(0);
+  const [volume, setVolume] = useState(volumes[0]?.name ?? "");
   const [path, setPath] = useState("");
+  const [name, setName] = useState("");
+  const [named, setNamed] = useState(false);
+  const [access, setAccess] = useState<Record<string, Access | "none">>({});
+  const [everyone, setEveryone] = useState<Access | "none">("none");
+  const [newFolder, setNewFolder] = useState<string | null>(null);
+  const users = useQuery({ queryKey: ["users"], queryFn: () => api.get<User[]>("/users") });
   const list = useQuery({
     queryKey: ["files", volume, path],
     queryFn: () => api.get<{ items: { name: string; folder: boolean }[] }>(`/files?${new URLSearchParams({ volume, path })}`),
+    enabled: !!volume,
   });
   const folders = (list.data?.items ?? []).filter((i) => i.folder);
   const parts = path ? path.split("/") : [];
+  const open = (p: string) => {
+    setPath(p);
+    if (!named) setName(p ? p.split("/").pop()!.replace(/[^A-Za-z0-9_.-]/g, "-").replace(/^[^A-Za-z0-9]+/, "") : "");
+  };
+  const mkdir = useAction(
+    (n: string) => api.post<{ path: string }>("/files/folder", { volume, path, name: n }),
+    { invalidate: ["files"], onSuccess: (r) => { setNewFolder(null); open(r.path); } },
+  );
+  const people = (users.data ?? []).filter((u) => !u.admin && !u.disabled);
+  const create = useAction(
+    () =>
+      api.post("/shares", {
+        ...blank(volume),
+        name,
+        folder: path,
+        users: Object.fromEntries(Object.entries(access).filter(([, a]) => a !== "none")),
+        groups: everyone !== "none" ? { [USERS_GROUP]: everyone } : {},
+      }),
+    { success: `${name} is shared`, invalidate: ["shares", "volumes"], onSuccess: onClose },
+  );
+  const nameErr = name && !SHARE_NAME_RE.test(name) ? "Letters, digits, . _ - only (no spaces)" : null;
+  const who = [
+    ...(everyone !== "none" ? [`everyone with an account (${everyone === "rw" ? "read & write" : "read only"})`] : []),
+    ...Object.entries(access).filter(([, a]) => a !== "none").map(([u, a]) => `${u} (${a === "rw" ? "read & write" : "read only"})`),
+  ];
+  const hint = step === 0 && !path ? "Open the folder to share" : step === 1 && !name ? "Enter a name" : step === 1 && nameErr ? "The name is not valid" : null;
+  const level = (a: Access | "none" | undefined) => (a ?? "none") as Access | "none";
+  const levels = [
+    { value: "none" as const, label: "No access" },
+    { value: "ro" as const, label: "Read only" },
+    { value: "rw" as const, label: "Read & write" },
+  ];
+
   return (
     <Modal
       open
       onClose={onClose}
-      title="Choose a folder"
-      description={`On volume ${volume}`}
+      size="lg"
+      title="New shared folder"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" disabled={!path} onClick={() => onPick(path)}>
-            {path ? `Share ${parts[parts.length - 1]}` : "Open a folder to share it"}
-          </Button>
+          <FormHint text={hint} />
+          {step > 0 ? (
+            <Button variant="ghost" onClick={() => setStep(step - 1)}>
+              Back
+            </Button>
+          ) : (
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+          )}
+          {step < 2 ? (
+            <Button variant="primary" disabled={!!hint} onClick={() => setStep(step + 1)}>
+              Next
+            </Button>
+          ) : (
+            <Button variant="primary" loading={create.isPending} onClick={() => create.mutate()}>
+              Share {name}
+            </Button>
+          )}
         </>
       }
     >
-      <div className="mb-3 flex flex-wrap items-center gap-1 text-[13px]">
-        <button type="button" className="font-medium text-brand-600 hover:underline dark:text-brand-400" onClick={() => setPath("")}>
-          {volume}
-        </button>
-        {parts.map((p, i) => (
-          <span key={i} className="flex items-center gap-1">
-            <span className="text-zinc-400">/</span>
-            <button type="button" className="font-medium text-brand-600 hover:underline dark:text-brand-400" onClick={() => setPath(parts.slice(0, i + 1).join("/"))}>
-              {p}
+      <Stepper steps={WIZARD_STEPS} step={step} />
+
+      {step === 0 && (
+        <div className="space-y-3">
+          {volumes.length > 1 && (
+            <Segmented
+              value={volume}
+              onChange={(v) => {
+                setVolume(v);
+                open("");
+              }}
+              options={volumes.map((v) => ({ value: v.name, label: v.name }))}
+            />
+          )}
+          <div className="flex flex-wrap items-center gap-1 text-[13px]">
+            <button type="button" className="font-medium text-brand-600 hover:underline dark:text-brand-400" onClick={() => open("")}>
+              {volume}
             </button>
-          </span>
-        ))}
-      </div>
-      <div className="max-h-72 divide-y divide-zinc-100 overflow-y-auto rounded-xl ring-1 ring-zinc-200 dark:divide-white/5 dark:ring-white/10">
-        {list.isLoading ? (
-          <div className="p-4 text-[13px] text-zinc-500">Loading…</div>
-        ) : folders.length === 0 ? (
-          <div className="p-4 text-[13px] text-zinc-500">{path ? "No folders inside. Share this folder, or go back." : "No folders on this volume yet."}</div>
-        ) : (
-          folders.map((f) => (
-            <button
-              key={f.name}
-              type="button"
-              onClick={() => setPath(path ? `${path}/${f.name}` : f.name)}
-              className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13.5px] hover:bg-zinc-50 dark:hover:bg-white/[0.03]"
-            >
-              <FolderOpen className="size-4 shrink-0 text-amber-500" />
-              <span className="min-w-0 flex-1 truncate">{f.name}</span>
-            </button>
-          ))
-        )}
-      </div>
+            {parts.map((p, i) => (
+              <span key={i} className="flex items-center gap-1">
+                <span className="text-zinc-400">/</span>
+                <button type="button" className="font-medium text-brand-600 hover:underline dark:text-brand-400" onClick={() => open(parts.slice(0, i + 1).join("/"))}>
+                  {p}
+                </button>
+              </span>
+            ))}
+          </div>
+          <div className="max-h-64 divide-y divide-zinc-100 overflow-y-auto rounded-xl ring-1 ring-zinc-200 dark:divide-white/5 dark:ring-white/10">
+            {folders.map((f) => (
+              <button
+                key={f.name}
+                type="button"
+                onClick={() => open(path ? `${path}/${f.name}` : f.name)}
+                className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13.5px] hover:bg-zinc-50 dark:hover:bg-white/[0.03]"
+              >
+                <FolderOpen className="size-4 shrink-0 text-amber-500" />
+                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+              </button>
+            ))}
+            {!list.isLoading && folders.length === 0 && <div className="p-3 text-[13px] text-zinc-500">No folders inside.</div>}
+            {newFolder === null ? (
+              <button type="button" onClick={() => setNewFolder("")} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13.5px] font-medium text-brand-600 hover:bg-zinc-50 dark:text-brand-400 dark:hover:bg-white/[0.03]">
+                <Plus className="size-4 shrink-0" />
+                New folder here
+              </button>
+            ) : (
+              <form
+                className="flex items-center gap-2 p-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (newFolder.trim()) mkdir.mutate(newFolder.trim());
+                }}
+              >
+                <Input autoFocus value={newFolder} onChange={(e) => setNewFolder(e.target.value)} placeholder="Folder name" className="h-9" />
+                <Button size="sm" variant="primary" type="submit" loading={mkdir.isPending} disabled={!newFolder.trim()}>
+                  Create
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setNewFolder(null)}>
+                  Cancel
+                </Button>
+              </form>
+            )}
+          </div>
+          <p className="text-[13px] text-zinc-500">
+            {path ? (
+              <>
+                <b className="font-semibold text-zinc-800 dark:text-zinc-200">{volume}/{path}</b> will be shared; nothing else on the volume.
+              </>
+            ) : (
+              "Open the folder you want to share, or create one."
+            )}
+          </p>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="space-y-4">
+          <Field label="Name" error={nameErr} hint="What people see on the network">
+            <Input
+              autoFocus
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNamed(true);
+              }}
+            />
+          </Field>
+          <div>
+            <div className="mb-2 text-[13px] font-medium">Who can open it</div>
+            <div className="divide-y divide-zinc-100 rounded-xl ring-1 ring-zinc-200 dark:divide-white/5 dark:ring-white/10">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <span className="text-[13.5px] font-medium">Everyone with an account</span>
+                <Segmented size="sm" value={everyone} onChange={setEveryone} options={levels} />
+              </div>
+              {people.map((u) => (
+                <div key={u.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span className="min-w-0 truncate text-[13.5px]">
+                    {u.full_name || u.name} {u.full_name && <span className="text-zinc-400">{u.name}</span>}
+                  </span>
+                  <Segmented size="sm" value={level(access[u.name])} onChange={(v) => setAccess({ ...access, [u.name]: v })} options={levels} />
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-[13px] text-zinc-500">Administrators can always open it.</p>
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <dl className="space-y-2.5 rounded-xl bg-zinc-50 p-4 text-[13.5px] dark:bg-white/[0.03]">
+          {[
+            ["Folder", `${volume}/${path}`],
+            ["Name", name],
+            ["Who can open it", who.length ? who.join(", ") : "administrators only"],
+          ].map(([k, v]) => (
+            <div key={k} className="flex gap-3">
+              <dt className="w-32 shrink-0 text-zinc-500">{k}</dt>
+              <dd className="min-w-0 font-medium [overflow-wrap:anywhere]">{v}</dd>
+            </div>
+          ))}
+          <p className="pt-1 text-[12.5px] text-zinc-500">Guest access, NFS and Time Machine can be turned on later with Edit.</p>
+        </dl>
+      )}
     </Modal>
   );
 }

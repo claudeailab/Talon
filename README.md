@@ -106,7 +106,7 @@ Click a screenshot to open the [gallery](https://claudeailab.github.io/Talon/scr
   </tr>
   <tr>
     <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#onedrive-wizard"><img src="docs/screenshots/onedrive-wizard.png" alt="OneDrive task wizard"></a><br><sub>OneDrive task wizard</sub></td>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#share-permissions"><img src="docs/screenshots/share-permissions.png" alt="Shared folder permissions"></a><br><sub>Shared folder permissions</sub></td>
+    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#new-share"><img src="docs/screenshots/new-share.png" alt="New shared folder wizard"></a><br><sub>New shared folder wizard</sub></td>
   </tr>
   <tr>
     <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#users"><img src="docs/screenshots/users.png" alt="Users &amp; Groups"></a><br><sub>Users &amp; Groups</sub></td>

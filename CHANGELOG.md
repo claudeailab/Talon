@@ -1,3 +1,7 @@
+## 1.0.202
+- New shared folder is a three-step wizard: folder, who can open it, done
+- Simpler Edit dialog for shared folders
+
 ## 1.0.201
 - Shared folders: share an existing folder anywhere on a volume (Folder → Existing folder), not only a new one
 - New Users screenshot with the Shared folders section
