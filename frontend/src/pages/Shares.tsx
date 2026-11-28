@@ -39,7 +39,8 @@ function blank(volume: string): Share {
     description: "",
     guest: "none",
     users: {},
-    groups: { [USERS_GROUP]: "rw" },
+    // nobody but the administrators until users are given access (here or under Users)
+    groups: {},
     smb: { enabled: true, browseable: true, recycle_bin: true, time_machine: false },
     nfs: { enabled: false, clients: [], squash: "all", insecure: false },
     path: null,

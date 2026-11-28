@@ -180,7 +180,8 @@ class FolderPerms:
             run(["chmod", "-R", "u+rwX,g+rwX,o+rX", path], log=log)
             run(["find", path, "-type", "d", "-exec", "chmod", "g+s", "{}", "+"], check=False, log=log)
             return
-        entries = acl_entries(rule["users"], rule["groups"])
+        # administrators keep access to every folder
+        entries = acl_entries(rule["users"], {**rule["groups"], self.nas.cfg.admin_group: "rw"})
         run(["chown", f"root:{ug}", path], log=log)
         run(["chmod", "-R", "g-rwx,o-rwx", path], log=log)
         run(["chmod", "u+rwx", path], log=log)

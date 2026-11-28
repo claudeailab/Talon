@@ -868,6 +868,11 @@ def create_app(cfg, platform) -> FastAPI:
         nas.state.log_activity(user, f"Deleted {n} item(s) for good from the recycle bin of {body.get('volume')}")
         return {"deleted": n}
 
+    @app.put("/api/users/{name}/shares")
+    def user_shares(name: str, body: dict = Body(...), user: str = Depends(current_user)):
+        nas.set_user_shares(name, body.get("shares") or {}, user)
+        return {"ok": True}
+
     @app.get("/api/files/thumb")
     def files_thumb(request: Request, volume: str, path: str, size: int = 64,
                     _u: str = Depends(current_user)):

@@ -29,3 +29,8 @@ def test_nfs_squash():
                    "clients": [{"host": "10.0.0.0/8", "access": "ro"}]})
     out = sharecfg.nfs_exports({"S": s}, VOLS, 1001)
     assert "/srv/nas/tank/S 10.0.0.0/8(ro,sync,no_subtree_check,all_squash,anonuid=65534,anongid=1001)" in out
+
+
+def test_administrators_may_open_every_share():
+    conf = sharecfg.smb_conf({}, {"S": share(users={"a": "ro"})}, VOLS, "nasadmins")
+    assert "valid users = a @nasadmins" in conf and "write list = @nasadmins" in conf

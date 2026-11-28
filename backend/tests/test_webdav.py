@@ -121,3 +121,21 @@ def test_webdav_picture_previews(client):
     assert client.get("/dav/Documents/beach.jpg?thumb=128").status_code == 401
     assert client.put("/dav/Documents/notes.txt", content=b"x", headers=h).status_code == 201
     assert client.get("/dav/Documents/notes.txt?thumb=64", headers=h).status_code == 404
+
+
+def test_users_get_only_the_shared_folders_given_to_them(client):
+    client.post("/api/services/webdav/enable")
+    assert client.post("/api/users", json={"name": "zoe", "password": "longenough1"}).status_code == 200
+    assert client.post("/api/shares", json={"name": "Private", "volume": "tank", "users": {}, "groups": {}}).status_code == 200
+    z = _auth("zoe", "longenough1")
+    assert "/dav/Private/" not in client.request("PROPFIND", "/dav/", headers={**z, "Depth": "1"}).text
+    # the administrator opens it anyway, in every way
+    assert client.put("/dav/Private/a.txt", content=b"x", headers=_auth()).status_code == 201
+    assert "@nasadmins" in client.app.state.nas.p.smb_conf.split("[Private]")[1].split("[")[0]
+    # given to zoe from her user
+    assert client.put("/api/users/zoe/shares", json={"shares": {"Private": "ro"}}).status_code == 200
+    assert "/dav/Private/" in client.request("PROPFIND", "/dav/", headers={**z, "Depth": "1"}).text
+    assert client.put("/dav/Private/b.txt", content=b"x", headers=z).status_code == 403
+    assert client.put("/api/users/zoe/shares", json={"shares": {"Private": "none"}}).status_code == 200
+    assert "/dav/Private/" not in client.request("PROPFIND", "/dav/", headers={**z, "Depth": "1"}).text
+    assert client.put("/api/users/zoe/shares", json={"shares": {"Nope": "ro"}}).status_code == 400

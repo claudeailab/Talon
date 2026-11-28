@@ -968,6 +968,30 @@ class Nas:
         self.state.log_activity(user, f"{'Updated' if existing else 'Created'} share {s['name']}")
         return s
 
+    def set_user_shares(self, name: str, access: Dict[str, str], actor: str) -> None:
+        """Which shared folders a user may open: {share: "rw" | "ro" | "none"}. Shares left
+        out stay as they are. Administrators may open every shared folder anyway."""
+        self._user(name)
+        shares = self.state.get("shares")
+        for share, a in access.items():
+            if share not in shares:
+                raise UserError(f"Share {share} not found")
+            if a not in ("rw", "ro", "none"):
+                raise UserError("Access must be rw, ro or none")
+
+        def upd(d):
+            for share, a in access.items():
+                users = dict(d["shares"][share].get("users") or {})
+                if a == "none":
+                    users.pop(name, None)
+                else:
+                    users[name] = a
+                d["shares"][share]["users"] = users
+        self.state.update(upd)
+        self.apply_shares()
+        given = [f"{s} ({'read & write' if a == 'rw' else 'read only'})" for s, a in sorted(access.items()) if a != "none"]
+        self.state.log_activity(actor, f"Shared folders of {name}: " + (", ".join(given) if given else "none"))
+
     def delete_share(self, name: str, user: str) -> None:
         if name not in self.state.get("shares"):
             raise UserError(f"Share {name} not found")
@@ -978,7 +1002,7 @@ class Nas:
     def apply_shares(self) -> None:
         st = self.state.read()
         vols = {n: v for n, v in st["volumes"].items()}
-        self.p.apply_smb(sharecfg.smb_conf(st["settings"], st["shares"], vols), lambda _m: None)
+        self.p.apply_smb(sharecfg.smb_conf(st["settings"], st["shares"], vols, self.cfg.admin_group), lambda _m: None)
         try:
             gid = self.p.group_gid(self.cfg.users_group)
         except KeyError:

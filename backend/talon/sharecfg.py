@@ -26,7 +26,8 @@ def principals(share: dict) -> Dict[str, List[str]]:
     return {"ro": ro, "rw": rw}
 
 
-def smb_conf(settings: dict, shares: Dict[str, dict], volumes: Dict[str, dict]) -> str:
+def smb_conf(settings: dict, shares: Dict[str, dict], volumes: Dict[str, dict], admins: str = "") -> str:
+    """admins: the administrators' group, which may read and change every shared folder."""
     g = [
         "[global]",
         f"   workgroup = {settings.get('workgroup', 'WORKGROUP')}",
@@ -66,6 +67,9 @@ def smb_conf(settings: dict, shares: Dict[str, dict], volumes: Dict[str, dict]) 
             continue
         smb = s["smb"]
         p = principals(s)
+        if admins and "@" + admins not in p["rw"]:
+            p["ro"] = [x for x in p["ro"] if x != "@" + admins]
+            p["rw"] = p["rw"] + ["@" + admins]
         guest = s.get("guest", "none") == "ro"
         lines = [
             f"[{name}]",

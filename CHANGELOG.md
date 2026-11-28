@@ -1,3 +1,7 @@
+## 1.0.196
+- Users: choose the shared folders a user may open when creating or editing them
+- Administrators can open every shared folder; new shared folders start with no user access
+
 ## 1.0.195
 - iPhone app: pictures show a preview in the file list (made by the NAS over WebDAV)
 

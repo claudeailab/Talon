@@ -212,7 +212,12 @@ class WebDav:
             raise DavError(404, "Not found")
         return parts
 
+    def _admin(self, user: str) -> bool:
+        return bool((self._users().get(user) or {}).get("admin"))
+
     def _access(self, user: str, share: dict) -> str:
+        if self._admin(user):                     # administrators may open every shared folder
+            return "rw"
         groups = set((self._users().get(user) or {}).get("groups", []))
         best = share.get("users", {}).get(user, "none")
         for g, a in share.get("groups", {}).items():
@@ -286,7 +291,7 @@ class WebDav:
     def _folder_access(self, user: str, share: dict, root: str, target: str, access: str) -> str:
         """Folder permissions (Files → Permissions) can narrow what the share allows."""
         perms = getattr(self.nas, "folder_perms", None)
-        if not perms:
+        if not perms or self._admin(user):
             return access
         return perms.effective(user, root, target, access)
 

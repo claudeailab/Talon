@@ -6,10 +6,11 @@ import { FormHint } from "../components/rows";
 import { cx, sameSet } from "../lib/format";
 import { useAction } from "../lib/hooks";
 import { navigate } from "../lib/router";
-import type { Group, User } from "../lib/types";
+import type { Group, Share, User } from "../lib/types";
 import {
   Badge,
   Button,
+  Segmented,
   Card,
   ConfirmDialog,
   Empty,
@@ -346,6 +347,8 @@ function GroupDialog({ group, users, onClose }: { group: Group | null; users: Us
   );
 }
 
+type Level = "none" | "ro" | "rw";
+
 function UserDialog({ user, groups, isSelf, onClose }: { user: User | null; groups: Group[]; isSelf: boolean; onClose: () => void }) {
   const isNew = !user;
   const [name, setName] = useState(user?.name ?? "");
@@ -354,18 +357,26 @@ function UserDialog({ user, groups, isSelf, onClose }: { user: User | null; grou
   const [pw2, setPw2] = useState("");
   const [admin, setAdmin] = useState(user?.admin ?? false);
   const [sel, setSel] = useState<string[]>(user?.groups ?? []);
+  // the shared folders this user may open (administrators may open all of them)
+  const shares = useQuery({ queryKey: ["shares"], queryFn: () => api.get<Share[]>("/shares") });
+  const had = (s: Share): Level => (user ? ((s.users[user.name] as Level | undefined) ?? "none") : "none");
+  const [access, setAccess] = useState<Record<string, Level>>({});
+  const level = (s: Share): Level => access[s.name] ?? had(s);
+  const shareChanges = Object.fromEntries((shares.data ?? []).filter((s) => !admin && level(s) !== had(s)).map((s) => [s.name, level(s)]));
   const nameErr = name && !/^[a-z_][a-z0-9_-]{0,31}$/.test(name) ? "Lowercase letters, digits, - and _" : null;
   const pwErr = pw && pw.length < 8 ? "At least 8 characters" : pw2 && pw !== pw2 ? "Passwords do not match" : null;
   const save = useAction(
-    () =>
-      isNew
-        ? api.post("/users", { name, full_name: fullName, password: pw, admin, groups: sel })
-        : api.put(`/users/${user!.name}`, { full_name: fullName, admin, groups: sel, ...(pw ? { password: pw } : {}) }),
-    { success: isNew ? `User ${name} created` : "User saved", invalidate: ["users", "groups"], onSuccess: onClose },
+    async () => {
+      if (isNew) await api.post("/users", { name, full_name: fullName, password: pw, admin, groups: sel });
+      else await api.put(`/users/${user!.name}`, { full_name: fullName, admin, groups: sel, ...(pw ? { password: pw } : {}) });
+      if (Object.keys(shareChanges).length) await api.put(`/users/${name}/shares`, { shares: shareChanges });
+    },
+    { success: isNew ? `User ${name} created` : "User saved", invalidate: ["users", "groups", "shares"], onSuccess: onClose },
   );
   const valid = !!name && !nameErr && !pwErr && (isNew ? pw.length >= 8 && pw === pw2 : !pw || pw === pw2);
   const changed =
-    isNew || fullName !== user!.full_name || admin !== user!.admin || !sameSet(sel, user!.groups) || pw !== "";
+    isNew || fullName !== user!.full_name || admin !== user!.admin || !sameSet(sel, user!.groups) || pw !== "" ||
+    Object.keys(shareChanges).length > 0;
   const missing = !name
     ? "Enter a user name"
     : nameErr
@@ -417,6 +428,32 @@ function UserDialog({ user, groups, isSelf, onClose }: { user: User | null; grou
             disabled={isSelf}
             onChange={setAdmin}
           />
+        </div>
+        <div>
+          <div className="mb-2 text-[13px] font-medium">Shared folders</div>
+          {admin ? (
+            <p className="text-[13px] text-zinc-500">Administrators can open every shared folder and volume.</p>
+          ) : !shares.data?.length ? (
+            <p className="text-[13px] text-zinc-500">No shared folders yet. Create one under Shared Folders.</p>
+          ) : (
+            <div className="divide-y divide-zinc-100 rounded-xl ring-1 ring-zinc-200 dark:divide-white/5 dark:ring-white/10">
+              {shares.data.map((s) => (
+                <div key={s.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span className="min-w-0 truncate text-[13.5px] font-medium">{s.name}</span>
+                  <Segmented
+                    size="sm"
+                    value={level(s)}
+                    onChange={(v) => setAccess({ ...access, [s.name]: v })}
+                    options={[
+                      { value: "none", label: "No access" },
+                      { value: "ro", label: "Read only" },
+                      { value: "rw", label: "Read & write" },
+                    ]}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
         {groups.length > 0 && (
           <div>
