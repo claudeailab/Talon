@@ -8,8 +8,10 @@
   other sessions) once their commits are contained in `main`.
 - Raise `__version__` in `backend/talon/__init__.py` with **every** change to Talon (patch bump,
   e.g. 1.0.1 → 1.0.2), so each change is published as a release. Changes that only touch the
-  iPhone app (`ios/`) do **not** bump Talon's version or CHANGELOG.md: they build in
-  `.github/workflows/ios.yml` only, and CI skips them. Keep GitHub Actions runs few (the owner's
+  iPhone app (`ios/`) do **not** bump Talon's version or CHANGELOG.md. There is a single
+  workflow (`ci.yml`, one run per push): it tests/releases Talon only when files outside `ios/`
+  changed, and builds the iPhone app (job `ios`) only when `ios/` changed. Never add a second
+  workflow that runs on push. Keep GitHub Actions runs few (the owner's
   minutes are limited): group related changes into one push instead of pushing every small fix.
 - Add a `## <version>` section to the top of `CHANGELOG.md` with 1–3 short bullet points
   ("- Shorter install command"). They become the GitHub release notes.

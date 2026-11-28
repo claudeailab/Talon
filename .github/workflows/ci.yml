@@ -1,4 +1,10 @@
-# One run per commit on main: test, then release, then publish the website.
+# One run per commit on main (a single workflow, so a push never starts two runs):
+# - changes: what the commit touched; Talon (everything outside ios/) and/or the iPhone app.
+# - test → release → pages: Talon, only when Talon changed.
+# - ios: builds the iPhone app on a Mac, only when ios/ changed, and publishes an unsigned
+#   Talon.ipa (sideloading) on the "ios-app" pre-release:
+#   https://github.com/claudeailab/Talon/releases/download/ios-app/Talon.ipa
+#   A pre-release is never "latest", so installed Talon systems do not see it as an update.
 # - release: publishes a GitHub Release when __version__ in backend/talon/__init__.py
 #   is new. Installed Talon systems offer it in Settings → Update. Notes come from
 #   CHANGELOG.md (.github/scripts/release_notes.py); editing CHANGELOG.md also
@@ -10,7 +16,6 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: ["ios/**", ".github/workflows/ios.yml"]   # the iPhone app builds in ios.yml only
   workflow_run:            # merges done by auto-merge.yml use GITHUB_TOKEN, which
     workflows: [Auto-merge to main]   # does not trigger push workflows by itself
     types: [completed]
@@ -21,8 +26,36 @@ concurrency:             # one run at a time; a later run sees an existing tag a
 permissions:
   contents: read
 jobs:
-  test:
+  changes:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    outputs:
+      talon: ${{ steps.what.outputs.talon }}
+      ios: ${{ steps.what.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+          fetch-depth: 0
+      - id: what
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "?")
+          else
+            files=$(git diff --name-only "$BEFORE" HEAD)
+          fi
+          echo "$files"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then   # a manual run builds everything
+            echo "talon=1" >> "$GITHUB_OUTPUT"; echo "ios=1" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if echo "$files" | grep -qvE '^ios/'; then echo "talon=1" >> "$GITHUB_OUTPUT"; fi
+          if echo "$files" | grep -qE '^ios/'; then echo "ios=1" >> "$GITHUB_OUTPUT"; fi
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.talon == '1'
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
@@ -161,3 +194,36 @@ jobs:
       - id: second
         if: steps.first.outcome == 'failure'
         uses: actions/deploy-pages@v5
+
+  ios:
+    needs: changes
+    if: needs.changes.outputs.ios == '1'
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Generate the Xcode project
+        run: brew install xcodegen && cd ios && xcodegen
+      - name: Build the unsigned IPA
+        run: |
+          cd ios
+          set -o pipefail
+          xcodebuild build -project Talon.xcodeproj -scheme Talon -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 40
+          rm -rf Payload && mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Talon.app Payload/
+          zip -qry Talon.ipa Payload
+          ls -l Talon.ipa
+      - name: Publish on the ios-app pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Talon for iPhone, unsigned, for sideloading (Sideloadly, AltStore). Built $(date -u '+%Y-%m-%d %H:%M UTC') from ${GITHUB_SHA::7}. See ios/README.md."
+          if ! gh release view ios-app >/dev/null 2>&1; then
+            gh release create ios-app --prerelease --target "$GITHUB_SHA" --title "Talon for iPhone" --notes "$notes"
+          else
+            gh release edit ios-app --prerelease --notes "$notes"
+          fi
+          gh release upload ios-app ios/Talon.ipa --clobber
