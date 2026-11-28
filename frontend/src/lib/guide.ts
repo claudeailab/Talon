@@ -316,6 +316,7 @@ export const GUIDE: Topic[] = [
             list: [
               "Choose where to browse with the button at the top left: your **Volumes**, **Other disks** (USB disks and other disks with a filesystem that are not part of a volume or RAID) and **OneDrive** when it is connected.",
               "Click once to select an item, double-click a folder to open it. On a phone or tablet, tap a folder to open it and use the checkboxes to select.",
+              "Pictures show a small preview in the list. For bigger previews, switch to **Thumbnails** with the buttons next to the filter (the list button switches back); the choice is remembered. iPhone photos (HEIC) get a preview where the NAS has the HEIC library for it.",
               "Use the folder path next to the location to go back up (choose the location again to return to its top), and **Filter this folder** to find a name.",
               "Hidden items whose names start with a dot are not shown. Earlier copies and deleted files are under **Previous versions** and **Recycle bin**.",
             ],
@@ -548,7 +549,7 @@ export const GUIDE: Topic[] = [
               "In the app, enter the address you open Talon with, and a Talon user name and password.",
               "The first time, the app shows the fingerprint of Talon's certificate. Check that it matches **Certificate fingerprint** under [Settings → Network](/settings?tab=network), then tap **Trust**.",
               "**Files**: open the shared folders, preview and share files, upload files and photos, create folders, swipe to delete.",
-              "**Photos**: choose a folder, then **Back up now**. Administrators can choose any folder on a volume (listed as **Volume <name>**), others a folder in a shared folder they may change. Photos go into a folder per year and month (the month written like **Settings → General → Format**, e.g. 2026/11-2026), as the original files with their dates; each photo is uploaded once. Turn on **Back up when the app opens** to send new photos each time.",
+              "**Photos**: choose a folder, then **Back up now**. **Back up new photos when the app opens** sends new photos by itself each time you open the app. Administrators can choose any folder on a volume (listed as **Volume <name>**), others a folder in a shared folder they may change. Photos go into a folder per year and month (the month written like **Settings → General → Format**, e.g. 2026/11-2026), as the original files with their dates; each photo is uploaded once. Turn on **Back up when the app opens** to send new photos each time.",
             ],
           },
           { tip: "Keep the app open during a large first backup: iPhone pauses apps soon after you leave them. The screen stays on while it runs." },

@@ -28,6 +28,8 @@ import {
   Upload,
   Usb,
   X,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { ago, bytes, cx, dateTime } from "../lib/format";
@@ -48,7 +50,26 @@ type Upload = { id: number; name: string; size: number; sent: number; status: "w
 
 const join = (a: string, b: string) => (a ? `${a}/${b}` : b);
 
-function FileIcon({ item }: { item: Item }) {
+const PICTURE = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"];
+const isPicture = (name: string) => PICTURE.includes(name.split(".").pop()?.toLowerCase() ?? "");
+
+/** A picture's small preview, made by the NAS; the file's icon when there is none. */
+function Thumb({ src, className, fallback }: { src: string; className: string; fallback: React.ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (failed) return <>{fallback}</>;
+  return <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className={className} />;
+}
+
+function FileIcon({ item, thumb }: { item: Item; thumb?: string }) {
+  if (thumb && !item.folder && isPicture(item.name))
+    return (
+      <Thumb
+        src={thumb}
+        className="size-8 shrink-0 rounded-md bg-zinc-100 object-cover ring-1 ring-zinc-200 dark:bg-white/5 dark:ring-white/10"
+        fallback={<FileIcon item={item} />}
+      />
+    );
   if (item.folder) return <Folder className="size-4.5 shrink-0 fill-amber-100 text-amber-500 dark:fill-amber-500/20" />;
   const ext = item.name.split(".").pop()?.toLowerCase() ?? "";
   const cls = "size-4.5 shrink-0 text-zinc-400";
@@ -81,6 +102,16 @@ export default function FilesPage() {
 
   const places = locs.data ?? [];
   const here = places.find((l) => l.id === volume);
+  const [view, setView] = useState<"list" | "grid">(() => (localStorage.getItem("files.view") === "grid" ? "grid" : "list"));
+  const changeView = (v: "list" | "grid") => {
+    setView(v);
+    localStorage.setItem("files.view", v);
+  };
+  // previews of pictures on the NAS's own disks (not OneDrive)
+  const thumbUrl = (it: Item, size = 64) =>
+    !it.folder && here && here.kind !== "onedrive" && isPicture(it.name)
+      ? `/api/files/thumb?${new URLSearchParams({ volume, path: join(path, it.name), size: String(size) })}`
+      : undefined;
   useEffect(() => {
     // start in the first location, or leave one that disappeared (ejected, disconnected)
     if (places.length && (!volume || !places.some((l) => l.id === volume))) {
@@ -305,6 +336,20 @@ export default function FilesPage() {
                 Recycle bin
               </Button>
             )}
+            <div className="flex rounded-lg bg-zinc-100 p-0.5 dark:bg-white/5" role="group" aria-label="View">
+              {(["list", "grid"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-label={v === "list" ? "List" : "Thumbnails"}
+                  title={v === "list" ? "List" : "Thumbnails"}
+                  onClick={() => changeView(v)}
+                  className={cx("rounded-md p-1.5", view === v ? "bg-white text-zinc-900 shadow-sm dark:bg-white/15 dark:text-white" : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200")}
+                >
+                  {v === "list" ? <List className="size-4" /> : <LayoutGrid className="size-4" />}
+                </button>
+              ))}
+            </div>
             <div className="relative w-full sm:w-56">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
               <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter this folder" className="h-9 pl-9" />
@@ -318,6 +363,45 @@ export default function FilesPage() {
           </div>
         ) : items.length === 0 ? (
           <Empty icon={<FolderOpen className="size-6" />} title={filter ? "No matches" : "This folder is empty"} text={filter ? "Try another name." : "Drop files here or use Upload."} />
+        ) : view === "grid" ? (
+          <div className="grid grid-cols-2 gap-3 p-4 select-none sm:grid-cols-3 sm:p-5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+            {items.map((it) => {
+              const on = sel.has(it.name);
+              const big = thumbUrl(it, 320);
+              const icon = (
+                <div className="flex size-full items-center justify-center [&>svg]:size-10">
+                  <FileIcon item={it} />
+                </div>
+              );
+              return (
+                <div
+                  key={it.name}
+                  onClick={(e) => {
+                    if (touch && it.folder && !sel.size) return open(join(path, it.name));
+                    if (touch) return toggle(it.name);
+                    if (e.metaKey || e.ctrlKey) toggle(it.name);
+                    else setSel(on && sel.size === 1 ? new Set() : new Set([it.name]));
+                  }}
+                  onDoubleClick={() => (it.folder ? open(join(path, it.name)) : download([join(path, it.name)]))}
+                  className={cx("group relative cursor-pointer rounded-xl p-1.5", on ? "bg-brand-50 ring-2 ring-brand-500 dark:bg-brand-500/10" : "hover:bg-zinc-50 dark:hover:bg-white/[0.03]")}
+                  title={it.name}
+                >
+                  <div className="aspect-square overflow-hidden rounded-lg bg-zinc-50 dark:bg-white/[0.03]">
+                    {big ? <Thumb src={big} className="size-full object-cover" fallback={icon} /> : icon}
+                  </div>
+                  <div className={cx("mt-1.5 truncate px-0.5 text-center text-[12.5px]", it.folder && "font-medium")}>{it.name}</div>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${it.name}`}
+                    className={cx("absolute top-3 left-3 size-4 accent-brand-600", !on && !touch && "opacity-0 group-hover:opacity-100")}
+                    checked={on}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => toggle(it.name)}
+                  />
+                </div>
+              );
+            })}
+          </div>
         ) : (
           <table className="w-full table-fixed text-sm select-none">
             <thead>
@@ -359,7 +443,7 @@ export default function FilesPage() {
                     </td>
                     <td>
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <FileIcon item={it} />
+                        <FileIcon item={it} thumb={thumbUrl(it)} />
                         <span className={cx("[overflow-wrap:anywhere]", it.folder && "font-medium")} title={it.name}>
                           {it.name}
                         </span>

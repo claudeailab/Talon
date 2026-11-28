@@ -27,7 +27,7 @@ struct PhotoBackupView: View {
                 .disabled(backup.running)
                 Toggle(isOn: $backup.videos) { Label("Videos too", systemImage: "film") }
                     .disabled(backup.running)
-                Toggle(isOn: $backup.automatic) { Label("Back up when the app opens", systemImage: "arrow.clockwise") }
+                Toggle(isOn: $backup.automatic) { Label("Back up new photos when the app opens", systemImage: "arrow.clockwise") }
             } header: {
                 Text("Settings")
             } footer: {

@@ -23,9 +23,18 @@ struct FolderView: View {
 
     private var inShare: Bool { !path.isEmpty }
 
+    /// the top level holds a single volume or shared folder
+    private var onlyOne: DavItem? {
+        guard path.isEmpty, let items, items.count == 1, items[0].isDir else { return nil }
+        return items[0]
+    }
+
     var body: some View {
         Group {
-            if let items {
+            if let only = onlyOne {
+                // just one volume or shared folder: open it straight away
+                FolderView(path: only.path, title: only.name)
+            } else if let items {
                 if items.isEmpty {
                     empty
                 } else {

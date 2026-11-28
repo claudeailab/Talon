@@ -185,6 +185,9 @@ spin "updating pip" "$PREFIX/venv/bin/python" -m pip install -q --disable-pip-ve
   --no-cache-dir --upgrade pip
 spin "installing Python packages" "$PREFIX/venv/bin/python" -m pip install -q \
   --disable-pip-version-check --no-cache-dir --upgrade -r "$PREFIX/app/requirements.txt"
+# HEIC previews of iPhone photos in the Browser: only where a ready-made package exists
+"$PREFIX/venv/bin/python" -m pip install -q --disable-pip-version-check --no-cache-dir \
+  --only-binary=:all: --upgrade pillow-heif >/dev/null 2>&1 || true
 ok "Python environment ready ($("$PREFIX/venv/bin/python" -c 'import fastapi,sys;print(f"Python {sys.version.split()[0]}, FastAPI {fastapi.__version__}")'))"
 
 cat > /usr/local/sbin/talon <<EOF

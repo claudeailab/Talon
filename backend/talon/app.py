@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.routing import Match
 from pydantic import BaseModel
 
-from . import activity, webconfig, __version__, notify
+from . import activity, thumbs, webconfig, __version__, notify
 from .syslog import SystemLog
 from .webdav import PREFIX as DAV_PREFIX, WebDav
 from .auth import COOKIE, Sessions
@@ -867,6 +867,22 @@ def create_app(cfg, platform) -> FastAPI:
         n = nas.restore.delete_items(body.get("volume", ""), None if ids is None else list(ids))
         nas.state.log_activity(user, f"Deleted {n} item(s) for good from the recycle bin of {body.get('volume')}")
         return {"deleted": n}
+
+    @app.get("/api/files/thumb")
+    def files_thumb(request: Request, volume: str, path: str, size: int = 64,
+                    _u: str = Depends(current_user)):
+        """A small preview of a picture (Browser page); 404 when there is none."""
+        if nas.files.is_remote(volume):
+            raise HTTPException(404, "No preview")
+        target, _root = nas.files.resolve(volume, path)
+        hit = thumbs.thumbnail(target, size)
+        if not hit:
+            raise HTTPException(404, "No preview")
+        data, etag = hit
+        headers = {"ETag": f'"{etag}"', "Cache-Control": "private, max-age=86400"}
+        if request.headers.get("if-none-match") == f'"{etag}"':
+            return Response(status_code=304, headers=headers)
+        return Response(data, media_type="image/jpeg", headers=headers)
 
     @app.get("/api/files/download")
     def files_download(volume: str, item: List[str] = Query(...), _u: str = Depends(current_user)):

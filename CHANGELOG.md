@@ -1,3 +1,7 @@
+## 1.0.192
+- Browser: pictures show a preview in the list, and a new Thumbnails view shows them large
+- iPhone app: opens the only volume or shared folder straight away
+
 ## 1.0.191
 - iPhone app: photo backup folders follow the date format set in Talon (e.g. 2026/11-2026)
 - iPhone app: shorter texts under Photos
