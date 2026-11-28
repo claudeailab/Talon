@@ -1,3 +1,6 @@
+## 1.0.207
+- README: an invitation to inspect the code and send issues or pull requests
+
 ## 1.0.206
 - iPhone app: search files and folders by name
 

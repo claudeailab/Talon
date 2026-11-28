@@ -20,6 +20,8 @@ RAID, shared folders, users, OneDrive backup and alerts. One command installs it
 > 💜 **Made with love**
 >
 > 🤖 Every line of Talon was written by AI, 🧑‍💻 guided, reviewed and tested with great love and care by a systems engineer with 🏗️ **more than 25 years** of infrastructure experience.
+>
+> 🔍 The code is open: you are welcome to inspect it, [raise an issue](https://github.com/claudeailab/Talon/issues) or [open a pull request](https://github.com/claudeailab/Talon/pulls).
 
 ## Install
 
