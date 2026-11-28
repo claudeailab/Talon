@@ -1,3 +1,7 @@
+## 1.0.203
+- Share wizard: click a folder to select it, double-click to open it
+- Share wizard: give access per user or per group
+
 ## 1.0.202
 - New shared folder is a three-step wizard: folder, who can open it, done
 - Simpler Edit dialog for shared folders

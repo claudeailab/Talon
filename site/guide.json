@@ -521,8 +521,8 @@
      {
       "steps": [
        "On the [Shared Folders](/shares) page, click **New share**. A short wizard opens.",
-       "**Folder**: open the folder to share, at any depth (for example Media/Photos), or click **New folder here**. Only that folder is shared, nothing else on the volume.",
-       "**Who can open it**: check the **Name** people see on the network, then give **Everyone with an account** or each user **No access**, **Read only** or **Read & write**. Administrators can always open it.",
+       "**Folder**: click a folder to select it; double-click (or click its arrow) to open it and see the folders inside, at any depth (for example Media/Photos). **New folder here** creates one. Only the selected folder is shared, nothing else on the volume.",
+       "**Who can open it**: check the **Name** people see on the network. Under **Users**, give each user **No access**, **Read only** or **Read & write**. Under **Groups**, do the same for a whole group at once; **All users** means every user, also ones added later. Anyone not given access cannot open it. Administrators can always open it.",
        "**Done**: check the summary and click **Share <name>**."
       ]
      },

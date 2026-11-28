@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Apple, Check, Copy, FolderOpen, Globe, Lock, MonitorSmartphone, Pencil, Plus, Recycle, Server, Trash2, Users as UsersIcon, X } from "lucide-react";
+import { Link } from "../lib/router";
+import { Apple, Check, ChevronRight, Copy, FolderOpen, Globe, Lock, MonitorSmartphone, Pencil, Plus, Recycle, Server, Trash2, Users as UsersIcon, X } from "lucide-react";
 import { api } from "../lib/api";
 import { FormHint } from "../components/rows";
 import { cx, sameValue } from "../lib/format";
@@ -556,10 +557,14 @@ function ShareWizard({ volumes, onClose }: { volumes: Volume[]; onClose: () => v
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [named, setNamed] = useState(false);
+  // the folder whose contents are listed, and the folder clicked in it (null: share the open folder)
+  const [sel, setSel] = useState<string | null>(null);
   const [access, setAccess] = useState<Record<string, Access | "none">>({});
-  const [everyone, setEveryone] = useState<Access | "none">("none");
+  const [gaccess, setGaccess] = useState<Record<string, Access | "none">>({});
+  const [search, setSearch] = useState("");
   const [newFolder, setNewFolder] = useState<string | null>(null);
   const users = useQuery({ queryKey: ["users"], queryFn: () => api.get<User[]>("/users") });
+  const groups = useQuery({ queryKey: ["groups"], queryFn: () => api.get<Group[]>("/groups") });
   const list = useQuery({
     queryKey: ["files", volume, path],
     queryFn: () => api.get<{ items: { name: string; folder: boolean }[] }>(`/files?${new URLSearchParams({ volume, path })}`),
@@ -567,32 +572,55 @@ function ShareWizard({ volumes, onClose }: { volumes: Volume[]; onClose: () => v
   });
   const folders = (list.data?.items ?? []).filter((i) => i.folder);
   const parts = path ? path.split("/") : [];
+  const target = sel ? (path ? `${path}/${sel}` : sel) : path;
+  const autoName = (p: string) => {
+    if (!named) setName(p ? p.split("/").pop()!.replace(/[^A-Za-z0-9_.-]/g, "-").replace(/^[^A-Za-z0-9]+/, "") : "");
+  };
+  // double-click (or the arrow) opens a folder; a single click selects it
   const open = (p: string) => {
     setPath(p);
-    if (!named) setName(p ? p.split("/").pop()!.replace(/[^A-Za-z0-9_.-]/g, "-").replace(/^[^A-Za-z0-9]+/, "") : "");
+    setSel(null);
+    autoName(p);
+  };
+  const select = (n: string) => {
+    setSel(n);
+    autoName(path ? `${path}/${n}` : n);
   };
   const mkdir = useAction(
     (n: string) => api.post<{ path: string }>("/files/folder", { volume, path, name: n }),
-    { invalidate: ["files"], onSuccess: (r) => { setNewFolder(null); open(r.path); } },
+    {
+      invalidate: ["files"],
+      onSuccess: (r) => {
+        setNewFolder(null);
+        select(r.path.split("/").pop()!);
+      },
+    },
   );
-  const people = (users.data ?? []).filter((u) => !u.admin && !u.disabled);
+  const q = search.trim().toLowerCase();
+  const allPeople = (users.data ?? []).filter((u) => !u.admin && !u.disabled);
+  const people = allPeople.filter((u) => !q || `${u.name} ${u.full_name}`.toLowerCase().includes(q));
+  const teams = [
+    { name: USERS_GROUP, label: "All users", note: "Every user, also ones added later" },
+    ...(groups.data ?? []).map((g) => ({ name: g.name, label: g.name, note: `${g.members.length} member${g.members.length === 1 ? "" : "s"}` })),
+  ].filter((g) => !q || `${g.label} ${g.note}`.toLowerCase().includes(q));
   const create = useAction(
     () =>
       api.post("/shares", {
         ...blank(volume),
         name,
-        folder: path,
+        folder: target,
         users: Object.fromEntries(Object.entries(access).filter(([, a]) => a !== "none")),
-        groups: everyone !== "none" ? { [USERS_GROUP]: everyone } : {},
+        groups: Object.fromEntries(Object.entries(gaccess).filter(([, a]) => a !== "none")),
       }),
     { success: `${name} is shared`, invalidate: ["shares", "volumes"], onSuccess: onClose },
   );
   const nameErr = name && !SHARE_NAME_RE.test(name) ? "Letters, digits, . _ - only (no spaces)" : null;
+  const lvl = (a: Access | "none") => (a === "rw" ? "read & write" : "read only");
   const who = [
-    ...(everyone !== "none" ? [`everyone with an account (${everyone === "rw" ? "read & write" : "read only"})`] : []),
-    ...Object.entries(access).filter(([, a]) => a !== "none").map(([u, a]) => `${u} (${a === "rw" ? "read & write" : "read only"})`),
+    ...Object.entries(access).filter(([, a]) => a !== "none").map(([u, a]) => `${u} (${lvl(a)})`),
+    ...Object.entries(gaccess).filter(([, a]) => a !== "none").map(([g, a]) => `${g === USERS_GROUP ? "all users" : `group ${g}`} (${lvl(a)})`),
   ];
-  const hint = step === 0 && !path ? "Open the folder to share" : step === 1 && !name ? "Enter a name" : step === 1 && nameErr ? "The name is not valid" : null;
+  const hint = step === 0 && !target ? "Select the folder to share" : step === 1 && !name ? "Enter a name" : step === 1 && nameErr ? "The name is not valid" : null;
   const level = (a: Access | "none" | undefined) => (a ?? "none") as Access | "none";
   const levels = [
     { value: "none" as const, label: "No access" },
@@ -658,17 +686,43 @@ function ShareWizard({ volumes, onClose }: { volumes: Volume[]; onClose: () => v
             ))}
           </div>
           <div className="max-h-64 divide-y divide-zinc-100 overflow-y-auto rounded-xl ring-1 ring-zinc-200 dark:divide-white/5 dark:ring-white/10">
-            {folders.map((f) => (
-              <button
-                key={f.name}
-                type="button"
-                onClick={() => open(path ? `${path}/${f.name}` : f.name)}
-                className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13.5px] hover:bg-zinc-50 dark:hover:bg-white/[0.03]"
-              >
-                <FolderOpen className="size-4 shrink-0 text-amber-500" />
-                <span className="min-w-0 flex-1 truncate">{f.name}</span>
-              </button>
-            ))}
+            {folders.map((f) => {
+              const into = () => open(path ? `${path}/${f.name}` : f.name);
+              const on = sel === f.name;
+              return (
+                <div
+                  key={f.name}
+                  role="option"
+                  aria-selected={on}
+                  tabIndex={0}
+                  onClick={() => select(f.name)}
+                  onDoubleClick={into}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") into();
+                    if (e.key === " ") {
+                      e.preventDefault();
+                      select(f.name);
+                    }
+                  }}
+                  className={cx(
+                    "flex w-full cursor-default select-none items-center gap-2.5 py-1.5 pl-3 pr-1.5 text-left text-[13.5px] outline-none focus-visible:bg-zinc-50 dark:focus-visible:bg-white/[0.03]",
+                    on ? "bg-brand-50 font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300" : "hover:bg-zinc-50 dark:hover:bg-white/[0.03]",
+                  )}
+                >
+                  {on ? <Check className="size-4 shrink-0 text-brand-600 dark:text-brand-400" strokeWidth={3} /> : <FolderOpen className="size-4 shrink-0 text-amber-500" />}
+                  <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                  <IconButton
+                    label={`Open ${f.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      into();
+                    }}
+                  >
+                    <ChevronRight className="size-4" />
+                  </IconButton>
+                </div>
+              );
+            })}
             {!list.isLoading && folders.length === 0 && <div className="p-3 text-[13px] text-zinc-500">No folders inside.</div>}
             {newFolder === null ? (
               <button type="button" onClick={() => setNewFolder("")} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13.5px] font-medium text-brand-600 hover:bg-zinc-50 dark:text-brand-400 dark:hover:bg-white/[0.03]">
@@ -694,12 +748,12 @@ function ShareWizard({ volumes, onClose }: { volumes: Volume[]; onClose: () => v
             )}
           </div>
           <p className="text-[13px] text-zinc-500">
-            {path ? (
+            {target ? (
               <>
-                <b className="font-semibold text-zinc-800 dark:text-zinc-200">{volume}/{path}</b> will be shared; nothing else on the volume.
+                <b className="font-semibold text-zinc-800 dark:text-zinc-200">{volume}/{target}</b> will be shared; nothing else on the volume.
               </>
             ) : (
-              "Open the folder you want to share, or create one."
+              "Click a folder to select it, double-click to open it."
             )}
           </p>
         </div>
@@ -718,20 +772,40 @@ function ShareWizard({ volumes, onClose }: { volumes: Volume[]; onClose: () => v
             />
           </Field>
           <div>
-            <div className="mb-2 text-[13px] font-medium">Who can open it</div>
-            <div className="divide-y divide-zinc-100 rounded-xl ring-1 ring-zinc-200 dark:divide-white/5 dark:ring-white/10">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <span className="text-[13.5px] font-medium">Everyone with an account</span>
-                <Segmented size="sm" value={everyone} onChange={setEveryone} options={levels} />
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <span className="text-[13px] font-medium">Who can open it</span>
+              {allPeople.length + (groups.data?.length ?? 0) > 6 && (
+                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="h-8 max-w-48" />
+              )}
+            </div>
+            <div className="max-h-[26rem] overflow-y-auto rounded-xl ring-1 ring-zinc-200 dark:ring-white/10">
+              <div className="bg-zinc-50 px-3 py-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-zinc-500 dark:bg-white/[0.03]">Users</div>
+              <div className="divide-y divide-zinc-100 dark:divide-white/5">
+                {people.map((u) => (
+                  <div key={u.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <span className="min-w-0 truncate text-[13.5px]">
+                      {u.full_name || u.name} {u.full_name && <span className="text-zinc-400">{u.name}</span>}
+                    </span>
+                    <Segmented size="sm" value={level(access[u.name])} onChange={(v) => setAccess({ ...access, [u.name]: v })} options={levels} />
+                  </div>
+                ))}
+                {users.isSuccess && allPeople.length === 0 && (
+                  <div className="px-3 py-2.5 text-[13px] text-zinc-500">
+                    No users yet. Add them under <Link to="/users" className="font-medium text-brand-600 hover:underline dark:text-brand-400">Users & Groups</Link>, then give them access with Edit.
+                  </div>
+                )}
               </div>
-              {people.map((u) => (
-                <div key={u.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                  <span className="min-w-0 truncate text-[13.5px]">
-                    {u.full_name || u.name} {u.full_name && <span className="text-zinc-400">{u.name}</span>}
-                  </span>
-                  <Segmented size="sm" value={level(access[u.name])} onChange={(v) => setAccess({ ...access, [u.name]: v })} options={levels} />
-                </div>
-              ))}
+              <div className="bg-zinc-50 px-3 py-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-zinc-500 dark:bg-white/[0.03]">Groups</div>
+              <div className="divide-y divide-zinc-100 dark:divide-white/5">
+                {teams.map((g) => (
+                  <div key={g.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <span className="min-w-0 truncate text-[13.5px]">
+                      {g.label} <span className="text-zinc-400">{g.note}</span>
+                    </span>
+                    <Segmented size="sm" value={level(gaccess[g.name])} onChange={(v) => setGaccess({ ...gaccess, [g.name]: v })} options={levels} />
+                  </div>
+                ))}
+              </div>
             </div>
             <p className="mt-2 text-[13px] text-zinc-500">Administrators can always open it.</p>
           </div>
@@ -741,7 +815,7 @@ function ShareWizard({ volumes, onClose }: { volumes: Volume[]; onClose: () => v
       {step === 2 && (
         <dl className="space-y-2.5 rounded-xl bg-zinc-50 p-4 text-[13.5px] dark:bg-white/[0.03]">
           {[
-            ["Folder", `${volume}/${path}`],
+            ["Folder", `${volume}/${target}`],
             ["Name", name],
             ["Who can open it", who.length ? who.join(", ") : "administrators only"],
           ].map(([k, v]) => (
