@@ -1,3 +1,6 @@
+## 1.0.205
+- Shorter WebDAV description
+
 ## 1.0.204
 - Shared Folders page looks like Disks, RAID and Volumes: one row per share with a ⋯ menu
 - Click an address on a share to copy it

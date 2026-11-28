@@ -97,7 +97,7 @@ class WebDav:
     def service_info(self) -> dict:
         on = self.enabled()
         return {"id": "webdav", "unit": None, "installed": True, "active": on, "enabled": on,
-                "label": "WebDAV", "description": "Shared folders (and volumes, for administrators) over HTTPS at /dav, for apps and remote access", "app": True}
+                "label": "WebDAV", "description": "Files over HTTPS for apps and remote access", "app": True}
 
     # ------------------------------------------------------------ ASGI
     async def __call__(self, scope, receive, send):
