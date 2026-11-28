@@ -433,7 +433,7 @@ function Wizard({ info, task, onClose }: { info: Info; task: Task | null; onClos
           {when !== "plug" && (
             <div className="flex items-center gap-2">
               <span className="text-[13px] text-zinc-500">at</span>
-              <div className="w-24">
+              <div className="w-32">
                 <TimeInput value={time} onChange={setTime} />
               </div>
             </div>

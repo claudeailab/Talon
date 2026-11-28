@@ -53,6 +53,7 @@ export function setFormats(date?: string, time?: string) {
   };
 }
 export const dateFormat = () => fmt.date;
+export const timeFormat = () => fmt.time;
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 const sep = () => (fmt.date.includes("/") ? "/" : fmt.date.includes(".") ? "." : "-");

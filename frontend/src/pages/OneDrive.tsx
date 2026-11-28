@@ -867,7 +867,7 @@ function TaskDialog({
             title="Every day"
             text="Best for most backups"
             right={f.schedule === "daily" && (
-              <div className="w-[6rem] shrink-0" onClick={(ev) => ev.stopPropagation()}>
+              <div className="w-32 shrink-0" onClick={(ev) => ev.stopPropagation()}>
                 <TimeInput value={f.time} onChange={(v) => set("time", v)} />
               </div>
             )}
@@ -925,7 +925,7 @@ function TaskDialog({
               </Select>
             )}
             {f.full_kind !== "never" && (
-              <div className="w-[6rem] shrink-0">
+              <div className="w-32 shrink-0">
                 <TimeInput value={f.full_time} onChange={(v) => set("full_time", v)} />
               </div>
             )}

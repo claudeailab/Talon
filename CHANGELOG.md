@@ -1,3 +1,6 @@
+## 1.0.197
+- Time fields are now time pickers: click the time, then the hour and the minute
+
 ## 1.0.196
 - Users: choose the shared folders a user may open when creating or editing them
 - Administrators can open every shared folder; new shared folders start with no user access

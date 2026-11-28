@@ -212,7 +212,7 @@ function Scanner({ d, volumes }: { d: AvInfo; volumes: Volume[] }) {
               </div>
             )}
             <span className="text-[13px] text-zinc-500">at</span>
-            <div className="w-20 shrink-0">
+            <div className="w-32 shrink-0">
               <TimeInput value={f.time} onChange={(t) => set("time", t)} />
             </div>
           </div>

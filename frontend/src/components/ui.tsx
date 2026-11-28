@@ -19,12 +19,13 @@ import {
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
+  Clock,
   Info,
   Loader2,
   X,
   XCircle,
 } from "lucide-react";
-import { cx, dateFormat, dateToIso, isoToDate } from "../lib/format";
+import { cx, dateFormat, dateToIso, isoToDate, timeFormat } from "../lib/format";
 
 /* ------------------------------------------------------------------ Button */
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "soft" | "link";
@@ -305,43 +306,148 @@ export function Input({
   return <input className={cx(inputCls, className)} {...rest} />;
 }
 
-/** 24-hour time as hh:mm, whatever the browser's language (type="time" follows it). */
+/** A time of day ("hh:mm", 24-hour) picked from lists of hours and minutes, shown in
+ *  the chosen time format (17:45 or 5:45 PM). The lists open in a portal, so a card
+ *  can never cut them off. */
 export function TimeInput({
   value,
   onChange,
   className,
+  step = 5,
 }: {
   value: string;
   onChange: (v: string) => void;
   className?: string;
+  /** minutes between choices */
+  step?: number;
 }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  const commit = (text: string) => {
-    const m = /^(\d{1,2}):?(\d{2})$/.exec(text.trim());
-    if (m && Number(m[1]) < 24 && Number(m[2]) < 60) {
-      const v = `${m[1].padStart(2, "0")}:${m[2]}`;
-      setDraft(v);
-      if (v !== value) onChange(v);
-      return true;
-    }
-    return false;
-  };
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const twelve = timeFormat() === "12h";
+  const m = /^(\d{1,2}):(\d{2})$/.exec(value);
+  const h = m ? Math.min(23, Number(m[1])) : 0;
+  const min = m ? Math.min(59, Number(m[2])) : 0;
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  const show = (hh: number, mm: number) =>
+    twelve ? `${hh % 12 || 12}:${p2(mm)} ${hh < 12 ? "AM" : "PM"}` : `${p2(hh)}:${p2(mm)}`;
+  const set = (hh: number, mm: number) => onChange(`${p2(hh)}:${p2(mm)}`);
+  const minutes = Array.from({ length: Math.ceil(60 / step) }, (_, i) => i * step);
+  if (!minutes.includes(min)) minutes.push(min), minutes.sort((x, y) => x - y);
+  const hours = twelve ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : Array.from({ length: 24 }, (_, i) => i);
+  const pm = h >= 12;
+  const hourOf = (shown: number) => (twelve ? (shown % 12) + (pm ? 12 : 0) : shown);
+
+  useLayoutEffect(() => {
+    if (!open) return setPos(null);
+    const t = btn.current?.getBoundingClientRect();
+    const w = pop.current?.offsetWidth ?? 220;
+    const ph = pop.current?.offsetHeight ?? 260;
+    if (!t) return;
+    const left = Math.max(8, Math.min(t.right - w, window.innerWidth - w - 8));
+    const below = window.innerHeight - t.bottom - 14;
+    setPos({ top: below >= ph || below > t.top ? t.bottom + 6 : t.top - 6 - ph, left });
+    // the chosen hour and minute in view
+    pop.current?.querySelectorAll("[data-on='1']").forEach((el) => (el as HTMLElement).scrollIntoView({ block: "center" }));
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => {
+      const n = e.target as Node;
+      if (!btn.current?.contains(n) && !pop.current?.contains(n)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const away = (e: Event) => !pop.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    window.addEventListener("scroll", away, true);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("keydown", key);
+      window.removeEventListener("scroll", away, true);
+    };
+  }, [open]);
+
+  const cell = (on: boolean) =>
+    cx(
+      "w-full rounded-lg px-2 py-1.5 text-center text-[13px] tabular transition",
+      on ? "bg-brand-600 font-semibold text-white" : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-white/10",
+    );
+  const column = (label: string, children: ReactNode) => (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <div className="pb-1 text-center text-[11px] font-medium tracking-wide text-zinc-400 uppercase">{label}</div>
+      <div className="max-h-52 space-y-0.5 overflow-y-auto pr-0.5">{children}</div>
+    </div>
+  );
+
   return (
-    <input
-      value={draft}
-      inputMode="numeric"
-      maxLength={5}
-      placeholder="hh:mm"
-      aria-label="Time (24-hour)"
-      onChange={(e) => {
-        const t = e.target.value.replace(/[^\d:]/g, "");
-        setDraft(t);
-        if (/^(\d{1,2}:\d{2}|\d{4})$/.test(t)) commit(t);
-      }}
-      onBlur={() => commit(draft) || setDraft(value)}
-      className={cx(inputCls, "tabular", className)}
-    />
+    <>
+      <button
+        ref={btn}
+        type="button"
+        aria-label="Time"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={cx(inputCls, "flex items-center justify-between gap-2 text-left tabular", className)}
+      >
+        <span>{show(h, min)}</span>
+        <Clock className="size-4 shrink-0 text-zinc-400" />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={pop}
+            role="dialog"
+            aria-label="Choose a time"
+            style={pos ? { top: pos.top, left: pos.left } : { visibility: "hidden", top: 0, left: 0 }}
+            className={cx("fixed z-[70] flex gap-1.5 rounded-xl bg-white p-2 shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-white/10", twelve ? "w-64" : "w-44")}
+          >
+            {column(
+              "Hour",
+              hours.map((x) => {
+                const on = hourOf(x) === h;
+                return (
+                  <button key={x} type="button" data-on={on ? "1" : "0"} className={cell(on)} onClick={() => set(hourOf(x), min)}>
+                    {twelve ? x : p2(x)}
+                  </button>
+                );
+              }),
+            )}
+            {column(
+              "Min",
+              minutes.map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  data-on={x === min ? "1" : "0"}
+                  className={cell(x === min)}
+                  onClick={() => {
+                    set(h, x);
+                    setOpen(false);
+                  }}
+                >
+                  {p2(x)}
+                </button>
+              )),
+            )}
+            {twelve &&
+              column(
+                "",
+                (["AM", "PM"] as const).map((x) => {
+                  const on = (x === "PM") === pm;
+                  return (
+                    <button key={x} type="button" className={cell(on)} onClick={() => set((h % 12) + (x === "PM" ? 12 : 0), min)}>
+                      {x}
+                    </button>
+                  );
+                }),
+              )}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 

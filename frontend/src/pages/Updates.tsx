@@ -183,7 +183,7 @@ function TalonSettings({ t }: { t: UpdateInfo }) {
         label="Install at"
         hint="Talon restarts for a few seconds; shared folders stay available"
       >
-        <div className="w-20">
+        <div className="w-32">
           <TimeInput value={f.auto_time} onChange={(v) => set("auto_time", v)} />
         </div>
       </Row>
@@ -229,7 +229,7 @@ function SystemSettings({ o }: { o: OsInfo }) {
         label="Install at"
         hint="If the NAS is off or busy then, it installs within the next two hours"
       >
-        <div className="w-20">
+        <div className="w-32">
           <TimeInput value={f.time} onChange={(v) => set("time", v)} />
         </div>
       </Row>
