@@ -1,3 +1,6 @@
+## 1.0.195
+- iPhone app: pictures show a preview in the file list (made by the NAS over WebDAV)
+
 ## 1.0.194
 - Browser previews: saved on the volume and made one at a time, so they use little memory and processor
 

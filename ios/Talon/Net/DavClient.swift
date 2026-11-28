@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import UIKit
 
 /// A file or folder on the NAS. `path` is relative to /dav: [] is the list of shared
 /// folders, ["Photos", "2026"] a folder inside the shared folder Photos.
@@ -182,6 +183,22 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         } catch {
             throw mapped(error)
         }
+    }
+
+    private static let thumbs = NSCache<NSString, UIImage>()
+
+    /// A picture's small preview, made by the NAS (?thumb=); nil when it has none.
+    func thumbnail(_ item: DavItem, size: Int = 160) async -> UIImage? {
+        let key = "\(item.id)|\(item.modified?.timeIntervalSince1970 ?? 0)|\(size)" as NSString
+        if let hit = Self.thumbs.object(forKey: key) { return hit }
+        var r = request("GET", item.path)
+        guard var c = URLComponents(url: r.url!, resolvingAgainstBaseURL: false) else { return nil }
+        c.queryItems = [URLQueryItem(name: "thumb", value: String(size))]
+        r.url = c.url
+        guard let (data, resp) = try? await session.data(for: r),
+              (resp as? HTTPURLResponse)?.statusCode == 200, let img = UIImage(data: data) else { return nil }
+        Self.thumbs.setObject(img, forKey: key)
+        return img
     }
 
     /// The request for an upload that iOS sends in the background (BackgroundUploader).

@@ -29,6 +29,7 @@ from xml.etree import ElementTree as ET
 
 from starlette.requests import Request
 
+from . import thumbs
 from .folderperms import has_default_acl
 from starlette.responses import FileResponse, Response
 
@@ -132,6 +133,8 @@ class WebDav:
             return self._options()
         if m == "PROPFIND":
             return await self._propfind(req, user, rel)
+        if m == "GET" and req.query_params.get("thumb"):
+            return await self._thumb(user, rel, req.query_params.get("thumb", "64"))
         if m in ("GET", "HEAD"):
             return self._get(req, user, rel)
         if m == "PUT":
@@ -348,6 +351,26 @@ class WebDav:
             ET.SubElement(ET.SubElement(le, "{DAV:}locktype"), "{DAV:}write")
             ET.SubElement(ps, "{DAV:}status").text = "HTTP/1.1 200 OK"
         return _xml(root)
+
+    # ------------------------------------------------------------ previews (?thumb=<size>)
+    async def _thumb(self, user: str, parts: List[str], size: str) -> Response:
+        """A small preview of a picture, like the Browser page's (the iPhone app's file list):
+        made one at a time and saved on the volume (see thumbs.py)."""
+        if len(parts) < 2:
+            raise DavError(404, "No preview")
+        target, share, _a = self._resolve(user, parts)
+        if not os.path.isfile(target):
+            raise DavError(404, "Not found")
+        try:
+            cache = os.path.join(self.nas.files._root(share["volume"]), thumbs.CACHE_DIR)
+        except Exception:   # noqa: BLE001 - no volume (or not available): memory only
+            cache = None
+        hit = await _threaded(thumbs.thumbnail, target, int(size) if size.isdigit() else 64, cache)
+        if not hit:
+            raise DavError(404, "No preview")
+        data, etag = hit
+        return Response(data, media_type="image/jpeg",
+                        headers={"ETag": f'"{etag}"', "Cache-Control": "private, max-age=2592000"})
 
     # ------------------------------------------------------------ GET
     def _get(self, req: Request, user: str, parts: List[str]) -> Response:

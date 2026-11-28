@@ -104,3 +104,20 @@ def test_webdav_tells_the_date_format(client):
     assert client.put("/api/settings", json={"date_format": "yyyy-mm-dd"}).status_code == 200
     r = client.request("PROPFIND", "/dav/", headers={**_auth(), "Depth": "0"})
     assert r.headers["X-Talon-Date-Format"] == "yyyy-mm-dd"
+
+
+def test_webdav_picture_previews(client):
+    import io
+    import pytest
+    Image = pytest.importorskip("PIL.Image")
+    client.post("/api/services/webdav/enable")
+    buf = io.BytesIO()
+    Image.new("RGB", (800, 600), (250, 120, 0)).save(buf, "JPEG")
+    h = _auth()
+    assert client.put("/dav/Documents/beach.jpg", content=buf.getvalue(), headers=h).status_code == 201
+    r = client.get("/dav/Documents/beach.jpg?thumb=128", headers=h)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert max(Image.open(io.BytesIO(r.content)).size) <= 320
+    assert client.get("/dav/Documents/beach.jpg?thumb=128").status_code == 401
+    assert client.put("/dav/Documents/notes.txt", content=b"x", headers=h).status_code == 201
+    assert client.get("/dav/Documents/notes.txt?thumb=64", headers=h).status_code == 404

@@ -125,7 +125,7 @@ struct FolderView: View {
                         Text(detail(item)).font(.caption).foregroundStyle(.secondary)
                     }
                 } icon: {
-                    Image(systemName: Self.icon(item.name)).foregroundStyle(.secondary)
+                    FileThumb(item: item)
                 }
             }
             .contextMenu {
@@ -268,5 +268,30 @@ struct FolderView: View {
 
     private func show(_ error: Error) {
         errorAlert = error.localizedDescription
+    }
+}
+
+/// A file's icon; for a picture its preview from the NAS once it has loaded.
+struct FileThumb: View {
+    let item: DavItem
+    @Environment(\.dav) private var dav
+    @State private var image: UIImage?
+
+    private static let pictures: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"]
+    private var isPicture: Bool { Self.pictures.contains((item.name as NSString).pathExtension.lowercased()) }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: 36, height: 36)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            } else {
+                Image(systemName: FolderView.icon(item.name)).foregroundStyle(.secondary)
+            }
+        }
+        .task(id: item.id) {
+            if isPicture, image == nil { image = await dav?.thumbnail(item) }
+        }
     }
 }
