@@ -455,6 +455,7 @@ export const GUIDE: Topic[] = [
         title: "Edit or delete",
         blocks: [
           { img: "shares", alt: "Shared folders page" },
+          { p: "Each shared folder shows its folder, who has access, and the Windows, macOS and NFS addresses (click one to copy it). The **⋯** menu has **Edit**, **Browse files** and **Delete share**." },
           { p: "**Edit** has four tabs: **General** (name and description), **Permissions** (guests, users and groups), **SMB** and **NFS**. The folder of an existing share cannot be changed. **Delete share** stops sharing the folder; its files are kept on the volume." },
         ],
       },

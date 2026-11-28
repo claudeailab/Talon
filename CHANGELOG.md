@@ -1,3 +1,7 @@
+## 1.0.204
+- Shared Folders page looks like Disks, RAID and Volumes: one row per share with a ⋯ menu
+- Click an address on a share to copy it
+
 ## 1.0.203
 - Share wizard: click a folder to select it, double-click to open it
 - Share wizard: give access per user or per group

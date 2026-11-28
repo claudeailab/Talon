@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link } from "../lib/router";
-import { Apple, Check, ChevronRight, Copy, FolderOpen, Globe, Lock, MonitorSmartphone, Pencil, Plus, Recycle, Server, Trash2, Users as UsersIcon, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Link, navigate } from "../lib/router";
+import { Check, ChevronRight, Copy, FolderTree, MoreHorizontal, FolderOpen, Globe, Lock, MonitorSmartphone, Pencil, Plus, Server, Trash2, Users as UsersIcon, X } from "lucide-react";
 import { api } from "../lib/api";
 import { FormHint } from "../components/rows";
 import { cx, sameValue } from "../lib/format";
 import { useAction } from "../lib/hooks";
-import { Stepper } from "../components/storage";
+import { ITEM_CARD, ITEM_LIST, ITEM_MENU, ITEM_ROW, ITEM_WRAP, ItemTitle, Stat, Stepper } from "../components/storage";
 import type { Access, Group, Share, User, Volume } from "../lib/types";
 import {
   Badge,
@@ -17,6 +17,8 @@ import {
   Empty,
   Field,
   IconButton,
+  Menu,
+  MenuItem,
   Input,
   Modal,
   PageHeader,
@@ -90,7 +92,7 @@ export default function SharesPage() {
           <Empty icon={<FolderOpen className="size-6" />} title="No shared folders" text="Make storage available on your network." />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        <div className={ITEM_LIST}>
           {shares.data.map((s) => (
             <ShareCard key={s.name} s={s} ip={ip} mac={bonjour ? `${hostname}.local` : ip} onEdit={() => setEdit(s)} onDelete={() => setDel(s)} />
           ))}
@@ -116,96 +118,111 @@ export default function SharesPage() {
   );
 }
 
-function CopyLine({ label, value }: { label: string; value: string }) {
+/** An address to connect with; click to copy it. */
+function CopyChip({ value }: { value: string }) {
   const [done, setDone] = useState(false);
   return (
-    <div className="flex items-center gap-2 text-xs">
-      <span className="w-12 shrink-0 text-zinc-500">{label}</span>
-      <code className="min-w-0 flex-1 [overflow-wrap:anywhere] rounded-md bg-zinc-100 px-2 py-1 font-mono text-[11.5px] dark:bg-white/5">{value}</code>
-      <button
-        title="Copy"
-        className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-        onClick={() => {
-          navigator.clipboard?.writeText(value).then(() => {
-            setDone(true);
-            setTimeout(() => setDone(false), 1200);
-          });
-        }}
-      >
-        {done ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-      </button>
-    </div>
+    <button
+      type="button"
+      title="Copy"
+      className="inline-flex min-w-0 items-center gap-1.5 rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11.5px] text-zinc-700 [overflow-wrap:anywhere] hover:bg-zinc-200 dark:bg-white/5 dark:text-zinc-300 dark:hover:bg-white/10"
+      onClick={() => {
+        navigator.clipboard?.writeText(value).then(() => {
+          setDone(true);
+          setTimeout(() => setDone(false), 1200);
+        });
+      }}
+    >
+      {value}
+      {done ? <Check className="size-3 shrink-0 text-emerald-500" /> : <Copy className="size-3 shrink-0 text-zinc-400" />}
+    </button>
+  );
+}
+
+/** A labelled line in a share's details; the labels form one column. */
+function Line({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <span className="text-[11px] font-medium tracking-wide text-zinc-400 uppercase">{label}</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">{children}</div>
+    </>
   );
 }
 
 function ShareCard({ s, ip, mac, onEdit, onDelete }: { s: Share; ip: string; mac: string; onEdit: () => void; onDelete: () => void }) {
   const principals = [
-    ...Object.entries(s.groups).map(([n, a]) => ({ n: n === USERS_GROUP ? "All NAS users" : n, a, g: true })),
     ...Object.entries(s.users).map(([n, a]) => ({ n, a, g: false })),
+    ...Object.entries(s.groups).map(([n, a]) => ({ n: n === USERS_GROUP ? "All users" : n, a, g: true })),
   ];
+  const via = [s.smb.enabled && "SMB", s.nfs.enabled && "NFS"].filter(Boolean).join(" + ") || "Off";
   return (
-    <Card className="flex flex-col">
-      <div className="flex items-start justify-between gap-3 p-5 pb-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
-            <FolderOpen className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="[overflow-wrap:anywhere] font-semibold">{s.name}</h3>
-            <p className="[overflow-wrap:anywhere] text-[13px] text-zinc-500">{s.description || `on ${s.volume}`}</p>
-          </div>
-        </div>
-        <div className="flex">
-          <IconButton label="Edit" onClick={onEdit}>
-            <Pencil className="size-4" />
-          </IconButton>
-          <IconButton label="Delete" onClick={onDelete}>
-            <Trash2 className="size-4" />
-          </IconButton>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-1.5 px-5">
-        {s.smb.enabled && <Badge tone="blue">SMB</Badge>}
-        {s.nfs.enabled && <Badge tone="violet">NFS</Badge>}
-        {s.guest === "ro" && <Badge tone="amber">Guest read</Badge>}
-        {s.smb.recycle_bin && (
-          <Badge>
-            <Recycle className="size-3" /> Recycle bin
-          </Badge>
-        )}
-        {s.smb.time_machine && (
-          <Badge>
-            <Apple className="size-3" /> Time Machine
-          </Badge>
-        )}
-        {!s.smb.enabled && !s.nfs.enabled && <Badge tone="red">Not shared</Badge>}
-      </div>
-      <div className="mt-4 flex flex-wrap gap-1.5 px-5">
-        {principals.length === 0 && s.guest === "none" ? (
-          <span className="text-xs text-zinc-500">Nobody has access yet</span>
-        ) : (
-          principals.map((p) => (
-            <span
-              key={p.n}
-              className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 px-2 py-1 text-xs font-medium dark:bg-white/5"
-            >
-              {p.g && <UsersIcon className="size-3 text-zinc-400" />}
-              {p.n}
-              <span className={cx("text-[10px] font-semibold uppercase", p.a === "rw" ? "text-emerald-600 dark:text-emerald-400" : "text-sky-600 dark:text-sky-400")}>
-                {p.a === "rw" ? "RW" : "RO"}
-              </span>
+    <Card className={ITEM_CARD}>
+      <div className={ITEM_WRAP}>
+        <div className={ITEM_ROW}>
+          <ItemTitle icon={<FolderOpen />} name={s.name} badge={!s.smb.enabled && !s.nfs.enabled ? <Badge tone="red">Not shared</Badge> : undefined} note={s.description || undefined}>
+            <span className="font-mono text-xs break-all">
+              {s.volume}/{s.folder}
             </span>
-          ))
-        )}
-      </div>
-      <div className="mt-auto space-y-1.5 border-t border-zinc-100 px-5 py-4 dark:border-white/5" style={{ marginTop: 16 }}>
-        {s.smb.enabled && (
-          <>
-            <CopyLine label="Windows" value={`\\\\${ip}\\${s.name}`} />
-            <CopyLine label="macOS" value={`smb://${mac}/${s.name}`} />
-          </>
-        )}
-        {s.nfs.enabled && <CopyLine label="NFS" value={`${ip}:${s.path}`} />}
+          </ItemTitle>
+
+          <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-xs text-zinc-500">
+              <Line label="Access">
+                {principals.length === 0 && s.guest === "none" ? (
+                  <span>Administrators only</span>
+                ) : (
+                  principals.map((p) => (
+                    <span key={(p.g ? "g:" : "u:") + p.n} className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 font-medium text-zinc-700 dark:bg-white/5 dark:text-zinc-300">
+                      {p.g && <UsersIcon className="size-3 text-zinc-400" />}
+                      {p.n}
+                      <span className={cx("text-[10px] font-semibold uppercase", p.a === "rw" ? "text-emerald-600 dark:text-emerald-400" : "text-sky-600 dark:text-sky-400")}>
+                        {p.a === "rw" ? "RW" : "RO"}
+                      </span>
+                    </span>
+                  ))
+                )}
+              </Line>
+              {s.smb.enabled && (
+                <>
+                  <Line label="Windows">
+                    <CopyChip value={`\\\\${ip}\\${s.name}`} />
+                  </Line>
+                  <Line label="macOS">
+                    <CopyChip value={`smb://${mac}/${s.name}`} />
+                  </Line>
+                </>
+              )}
+              {s.nfs.enabled && (
+                <Line label="NFS">
+                  <CopyChip value={`${ip}:${s.path}`} />
+                </Line>
+              )}
+          </div>
+
+          <div className="grid w-60 max-w-full grid-cols-2 gap-4">
+            <Stat label="Shared via" value={via} />
+            <Stat label={s.smb.time_machine ? "Time Machine" : "Recycle bin"} value={s.smb.time_machine || s.smb.recycle_bin ? "On" : "Off"} />
+          </div>
+        </div>
+
+        <div className={ITEM_MENU}>
+          <Menu
+            trigger={
+              <IconButton label="Share actions">
+                <MoreHorizontal className="size-5" />
+              </IconButton>
+            }
+          >
+            <MenuItem icon={<Pencil />} onClick={onEdit}>
+              Edit
+            </MenuItem>
+            <MenuItem icon={<FolderTree />} onClick={() => navigate(`/browser?${new URLSearchParams({ volume: s.volume, path: s.folder })}`)}>
+              Browse files
+            </MenuItem>
+            <MenuItem icon={<Trash2 />} danger onClick={onDelete}>
+              Delete share
+            </MenuItem>
+          </Menu>
+        </div>
       </div>
     </Card>
   );
