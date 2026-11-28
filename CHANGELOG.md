@@ -1,4 +1,4 @@
-## 1.0.200
+## 1.0.201
 - Shared folders: share an existing folder anywhere on a volume (Folder → Existing folder), not only a new one
 - New Users screenshot with the Shared folders section
 
