@@ -316,7 +316,7 @@ export const GUIDE: Topic[] = [
             list: [
               "Choose where to browse with the button at the top left: your **Volumes**, **Other disks** (USB disks and other disks with a filesystem that are not part of a volume or RAID) and **OneDrive** when it is connected.",
               "Click once to select an item, double-click a folder to open it. On a phone or tablet, tap a folder to open it and use the checkboxes to select.",
-              "Pictures show a small preview in the list. For bigger previews, switch to **Thumbnails** with the buttons next to the filter (the list button switches back); the choice is remembered. iPhone photos (HEIC) get a preview where the NAS has the HEIC library for it.",
+              "Pictures show a small preview in the list. For bigger previews, switch to **Thumbnails** with the buttons next to the filter (the list button switches back); the choice is remembered. iPhone photos (HEIC) get a preview where the NAS has the HEIC library for it. Previews are made one at a time and saved on the volume (in a hidden .talon-thumbs folder that backups and virus scans skip), so they are made only once and use little memory.",
               "Use the folder path next to the location to go back up (choose the location again to return to its top), and **Filter this folder** to find a name.",
               "Hidden items whose names start with a dot are not shown. Earlier copies and deleted files are under **Previous versions** and **Recycle bin**.",
             ],

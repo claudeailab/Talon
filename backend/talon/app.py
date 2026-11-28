@@ -874,12 +874,15 @@ def create_app(cfg, platform) -> FastAPI:
         """A small preview of a picture (Browser page); 404 when there is none."""
         if nas.files.is_remote(volume):
             raise HTTPException(404, "No preview")
-        target, _root = nas.files.resolve(volume, path)
-        hit = thumbs.thumbnail(target, size)
+        target, root = nas.files.resolve(volume, path)
+        # saved on the volume's data disk; pictures elsewhere (USB disks) from memory only
+        own = volume in {v["name"] for v in nas.files.volumes()}
+        hit = thumbs.thumbnail(target, size, os.path.join(root, thumbs.CACHE_DIR) if own else None)
         if not hit:
             raise HTTPException(404, "No preview")
         data, etag = hit
-        headers = {"ETag": f'"{etag}"', "Cache-Control": "private, max-age=86400"}
+        # the page asks with the file's date in the address, so a changed picture is a new one
+        headers = {"ETag": f'"{etag}"', "Cache-Control": "private, max-age=2592000"}
         if request.headers.get("if-none-match") == f'"{etag}"':
             return Response(status_code=304, headers=headers)
         return Response(data, media_type="image/jpeg", headers=headers)

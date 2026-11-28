@@ -34,7 +34,7 @@ from starlette.responses import FileResponse, Response
 
 
 PREFIX = "/dav"
-HIDDEN = {".recycle", ".versions", ".talon-quarantine", "lost+found"}
+HIDDEN = {".recycle", ".versions", ".talon-quarantine", ".talon-thumbs", "lost+found"}
 # administrators also see each mounted volume as "Volume <name>" (a shared folder's name
 # cannot contain a space, so it never clashes with one)
 VOLUME_PREFIX = "Volume "

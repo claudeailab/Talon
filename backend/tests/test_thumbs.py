@@ -35,3 +35,16 @@ def test_thumb_api(client):
                        headers={"If-None-Match": r.headers["etag"]})
     assert again.status_code == 304
     assert client.get("/api/files/thumb", params={"volume": vol, "path": "missing.png"}).status_code in (400, 404)
+
+
+def test_previews_are_saved_on_the_volume(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    p = tmp_path / "photo.jpg"
+    Image.new("RGB", (900, 600), (10, 160, 60)).save(p, "JPEG")
+    cache = tmp_path / ".talon-thumbs"
+    data, etag = thumbs.thumbnail(str(p), 320, str(cache))
+    saved = list(cache.rglob("*.jpg"))
+    assert len(saved) == 1 and saved[0].read_bytes() == data
+    thumbs.clear_memory()
+    assert thumbs.thumbnail(str(p), 320, str(cache)) == (data, etag)     # read back from the volume
+    assert thumbs.BUDGET <= 16 * 2**20

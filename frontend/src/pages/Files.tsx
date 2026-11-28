@@ -110,7 +110,7 @@ export default function FilesPage() {
   // previews of pictures on the NAS's own disks (not OneDrive)
   const thumbUrl = (it: Item, size = 64) =>
     !it.folder && here && here.kind !== "onedrive" && isPicture(it.name)
-      ? `/api/files/thumb?${new URLSearchParams({ volume, path: join(path, it.name), size: String(size) })}`
+      ? `/api/files/thumb?${new URLSearchParams({ volume, path: join(path, it.name), size: String(size), m: String(Math.round(it.modified)) })}`
       : undefined;
   useEffect(() => {
     // start in the first location, or leave one that disappeared (ejected, disconnected)

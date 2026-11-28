@@ -1,3 +1,6 @@
+## 1.0.194
+- Browser previews: saved on the volume and made one at a time, so they use little memory and processor
+
 ## 1.0.193
 - iPhone app: photos back up without opening the app (in the background while charging, or with a Shortcuts automation)
 

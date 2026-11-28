@@ -255,8 +255,9 @@ class Antivirus:
                 p["total"] = sum(_count_files(t["path"]) for t in targets)
                 p["phase"] = "loading"
                 cmd = ["nice", "-n", "19", "ionice", "-c3", "clamscan", "-r", "--stdout", "--no-summary",
-                       "--cross-fs=no"] + [f"--exclude-dir=^{re.escape(t['path'].rstrip('/'))}/{QUARANTINE}"
-                                           for t in targets] + [t["path"] for t in targets]
+                       "--cross-fs=no"] + [f"--exclude-dir=^{re.escape(t['path'].rstrip('/'))}/{d}"
+                                           for t in targets for d in (QUARANTINE, ".talon-thumbs")
+                                           ] + [t["path"] for t in targets]   # previews Talon made itself
                 self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
                 assert self._proc.stdout is not None
                 for line in self._proc.stdout:
