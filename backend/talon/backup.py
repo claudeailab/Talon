@@ -262,6 +262,29 @@ class Backup:
                 "sources": self.sources(),
                 "backup_dir": os.path.relpath(self._base("/"), "/")}
 
+    def summary(self) -> List[dict]:
+        """Each backup disk for the dashboard: its tasks, whether it is connected, how full it
+        is (now, or as after the last run) and when it last got a backup."""
+        disks = {d["uuid"]: d for d in self.disks()}
+        out: Dict[str, dict] = {}
+        for t in self._tasks().values():
+            d = disks.get(t["disk_uuid"])
+            e = out.setdefault(t["disk_uuid"], {"name": t.get("disk_name") or (d or {}).get("name") or "Backup disk",
+                                                "tasks": 0, "connected": bool(d), "running": False, "failed": 0,
+                                                "last": None, "used": None, "total": None})
+            e["tasks"] += 1
+            if self.progress.get(t["id"], {}).get("state") == "running":
+                e["running"] = True
+            last = t.get("last") or {}
+            if last and not last.get("ok") and not last.get("stopped"):
+                e["failed"] += 1
+            if last.get("ok") and (e["last"] or 0) < last.get("at", 0):
+                e["last"] = last["at"]
+            usage = {"used": d["used"], "total": d["size"]} if d and d.get("used") is not None else t.get("usage")
+            if usage:
+                e["used"], e["total"] = usage["used"], usage["total"]
+        return sorted(out.values(), key=lambda e: e["name"].lower())
+
     def _clean(self, data: dict, old: Optional[dict], preparing: bool = False) -> dict:
         name = str(data.get("name", (old or {}).get("name", ""))).strip()
         if not name or len(name) > 60:

@@ -14,7 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "../lib/api";
-import { bytes, cx, duration, levelLabel, pct, rate } from "../lib/format";
+import { ago, bytes, cx, duration, levelLabel, pct, rate } from "../lib/format";
 import { Link } from "../lib/router";
 import type { Dashboard, Point } from "../lib/types";
 import { AreaChart, Ring } from "../components/charts";
@@ -200,6 +200,27 @@ export default function DashboardPage() {
                     ) : null}
                   </Tile>
                 )}
+                {(data.backups ?? []).map((b) => (
+                  <Tile key={"b" + b.name} to="/backup">
+                    <TileHead
+                      name={b.name}
+                      badge="Backup disk"
+                      status={
+                        b.running ? (
+                          <Badge tone="blue" dot>Backing up</Badge>
+                        ) : b.failed ? (
+                          <Badge tone="red" dot>{b.failed} failed</Badge>
+                        ) : b.connected ? (
+                          <Badge tone="green" dot>Connected</Badge>
+                        ) : (
+                          <Badge dot>Not connected</Badge>
+                        )
+                      }
+                    />
+                    <TileLine left={b.last ? `Last backup ${ago(b.last)}` : "No backup yet"} right={b.total ? `${bytes(b.used ?? 0)} of ${bytes(b.total)}` : ""} />
+                    {b.total ? <Progress value={pct(b.used ?? 0, b.total)} tone={usageTone(pct(b.used ?? 0, b.total))} className="mt-1.5" /> : null}
+                  </Tile>
+                ))}
               </div>
             )}
           </div>

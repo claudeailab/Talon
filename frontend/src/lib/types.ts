@@ -247,6 +247,7 @@ export interface Dashboard {
     running: number;
     errors: number;
   } | null;
+  backups: { name: string; tasks: number; connected: boolean; running: boolean; failed: number; last: number | null; used: number | null; total: number | null }[];
   users: number;
   jobs: Job[];
 }

@@ -1,3 +1,6 @@
+## 1.0.212
+- Dashboard: backup disks in the Storage card, with the last backup and how full they are
+
 ## 1.0.211
 - Dialogs no longer close when you click outside them
 - Backups: earlier versions can be turned off

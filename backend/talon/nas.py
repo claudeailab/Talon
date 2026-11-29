@@ -1302,6 +1302,7 @@ class Nas:
                            for sh in self.shares()],
             "arrays": self.raid_arrays(),
             "onedrive": self.cloud.summary(),
+            "backups": self.backup.summary(),
             "users": len(self.users()),
             "jobs": [j for j in self.jobs.list() if j["status"] in ("queued", "running")],
         }

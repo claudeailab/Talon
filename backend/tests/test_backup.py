@@ -22,6 +22,8 @@ def test_usb_backup_task(client):
     done = _wait(client, t["id"])
     assert done["progress"]["state"] == "success" and done["last"]["ok"] and len(done["snapshots"]) == 6
     assert 0 < done["usage"]["used"] < done["usage"]["total"]                  # how full the backup disk is
+    dash = client.get("/api/dashboard").json()["backups"]                    # and on the dashboard
+    assert len(dash) == 1 and dash[0]["tasks"] == 1 and dash[0]["connected"] and dash[0]["last"] and dash[0]["total"]
     assert client.put(f"/api/backup/{t['id']}", json={"when": "daily", "time": "03:30"}).json()["when"] == "daily"
     # earlier versions can be turned off: one copy, kept up to date
     assert client.put(f"/api/backup/{t['id']}", json={"keep_days": 0}).json()["keep_days"] == 0
