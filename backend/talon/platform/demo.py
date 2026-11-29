@@ -397,6 +397,14 @@ class DemoPlatform:
                     f["size"] = int(self.block_size(dev) * 0.98)
             log(f"$ resize2fs /dev/{dev}" if fs == "ext4" else f"$ xfs_growfs {mountpoint}")
 
+    def set_fs_label(self, dev, fstype, label, log) -> None:
+        log(f"$ e2label /dev/{dev} {label}")
+        with self.lock:
+            for d in self.disks.values():
+                for p in d.get("parts") or []:
+                    if p["name"] == dev:
+                        p["label"] = label
+
     def format_backup_disk(self, disk, label, log) -> str:
         self.wipe_disk(disk, log)
         part = self.make_partition(disk, False, log)

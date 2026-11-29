@@ -33,6 +33,13 @@ def test_usb_backup_task(client):
     assert client.put(f"/api/backup/{t['id']}", json={"keep_days": 30}).json()["keep_days"] == 30
     acts = [a["message"] for a in client.get("/api/activity", params={"category": "backup"}).json()["items"]]
     assert any("completed" in m for m in acts)
+    # rename the backup disk: the Browser, the dashboard and the task show the new name
+    u = disks["sdj1"]["uuid"]
+    assert client.put(f"/api/backup/disks/{u}", json={"name": "Backup SSD"}).json() == {"name": "Backup SSD"}
+    assert next(d for d in client.get("/api/backup").json()["disks"] if d["uuid"] == u)["name"] == "Backup SSD"
+    assert client.get("/api/dashboard").json()["backups"][0]["name"] == "Backup SSD"
+    assert client.put(f"/api/backup/disks/{u}", json={"name": "A name that is far too long"}).status_code == 400
+    assert client.put(f"/api/backup/disks/{u}", json={"name": "bad/name"}).status_code == 400
     assert client.delete(f"/api/backup/{t['id']}").status_code == 200
     assert client.get("/api/backup").json()["tasks"] == []
 
@@ -81,7 +88,9 @@ def test_backup_prepares_an_empty_disk(client):
     assert prep["sdd"]["state"] == "Empty" and "sda" not in prep and "nvme0n1" not in prep   # RAID and system disks are not offered
     assert client.post("/api/backup", json={"name": "x", "prepare_disk": "sda", "when": "plug", "time": "02:00", "keep_days": 30}).status_code == 400
     t = client.post("/api/backup", json={"name": "SSD copy", "prepare_disk": "sdd", "sources": [{"volume": "tank", "folders": ["Documents"]}], "when": "plug",
-                                         "time": "02:00", "eject": False, "keep_days": 30, "run_now": True}).json()
+                                         "time": "02:00", "eject": False, "keep_days": 30, "run_now": True,
+                                         "disk_label": "Family Backup"}).json()
+    assert t["disk_name"] == "Family Backup"
     done = None
     for _ in range(300):
         done = next(x for x in client.get("/api/backup").json()["tasks"] if x["id"] == t["id"])
@@ -90,7 +99,7 @@ def test_backup_prepares_an_empty_disk(client):
         time.sleep(0.1)
     assert done["last"]["ok"] and done["connected"] and done["disk"]["fstype"] == "ext4" and done["versions"]
     info = client.get("/api/backup").json()
-    assert "sdd" not in {b["disk"] for b in info["prepare"]} and any(d["dev"] == "sdd1" for d in info["disks"])
+    assert "sdd" not in {b["disk"] for b in info["prepare"]} and any(d["dev"] == "sdd1" and d["name"] == "Family Backup" for d in info["disks"])
 
 
 def test_backup_sources_are_volumes_and_folders(client):

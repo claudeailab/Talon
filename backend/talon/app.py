@@ -108,6 +108,7 @@ ACTIONS = {
     "DELETE /api/backup/{tid}": ("backup", None),
     "POST /api/backup/{tid}/run": ("backup", None),
     "POST /api/backup/{tid}/stop": ("backup", "Stopped a backup"),
+    "PUT /api/backup/disks/{disk_uuid}": ("backup", None),
     "POST /api/antivirus/install": ("antivirus", None),
     "POST /api/antivirus/remove": ("antivirus", None),
     "PUT /api/antivirus/settings": ("antivirus", None),
@@ -405,6 +406,10 @@ def create_app(cfg, platform) -> FastAPI:
         items.sort(key=lambda e: e["ts"])
         return {"name": name, "dev": dev, "status": arr["status"], "status_detail": arr["status_detail"],
                 "sync": arr.get("sync"), "items": items[-300:]}
+
+    @app.put("/api/backup/disks/{disk_uuid}")
+    def backup_disk_rename(disk_uuid: str, body: dict = Body(...), user: str = Depends(current_user)):
+        return nas.backup.rename_disk(disk_uuid, str(body.get("name") or ""), user)
 
     @app.get("/api/backup/{tid}/log")
     def backup_log(tid: str, _u: str = Depends(current_user)):

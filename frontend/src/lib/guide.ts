@@ -644,7 +644,7 @@ export const GUIDE: Topic[] = [
               "**Name**: check the summary and click **Create and back up now**.",
             ],
           },
-          { p: "The disk is recognised wherever you connect it. Backups are in the folder **Talon Backup** on the disk, one folder per volume, as normal files. Recycle bins and earlier versions of files are not copied. A prepared disk uses ext4: Linux opens it directly, Windows and macOS need an extra tool; restoring through Talon always works. You get an email when a backup completes or fails." },
+          { p: "The disk is recognised wherever you connect it. Backups are in the folder **Talon Backup** on the disk, one folder per volume, as normal files. Recycle bins and earlier versions of files are not copied. Give the disk a **Disk name** in the first step (a prepared disk is called Talon Backup unless you choose another); change it later with **Rename disk** in the backup's ⋯ menu. A prepared disk uses ext4: Linux opens it directly, Windows and macOS need an extra tool; restoring through Talon always works. You get an email when a backup completes or fails." },
         ],
       },
       {

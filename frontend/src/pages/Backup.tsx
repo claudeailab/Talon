@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Check, ChevronDown, DatabaseBackup, FileText, HardDrive, Minus, MoreHorizontal, Pencil, Play, Plus, RotateCcw, Square, Trash2, Usb } from "lucide-react";
+import { Check, ChevronDown, DatabaseBackup, FileText, HardDrive, PenLine, Minus, MoreHorizontal, Pencil, Play, Plus, RotateCcw, Square, Trash2, Usb } from "lucide-react";
 import { api } from "../lib/api";
 import { FormHint } from "../components/rows";
 import { ago, bytes, cx, dateTime, duration, pct, rate, sameValue } from "../lib/format";
@@ -39,6 +39,51 @@ type VolumeSrc = { volume: string; used: number; folders: { name: string; size: 
 type Info = { tasks: Task[]; disks: Disk[]; prepare: Blank[]; sources: VolumeSrc[]; backup_dir: string };
 const describe = (src: Source[]) => src.map((x) => (x.folders.length ? `${x.volume}: ${x.folders.join(", ")}` : x.volume)).join(" · ");
 const KEEP = [0, 7, 14, 30, 90, 365];
+// a backup disk's name (filesystem label): the longest each filesystem takes, and the allowed characters
+const LABEL_MAX: Record<string, number> = { ext2: 16, ext3: 16, ext4: 16, vfat: 11, exfat: 15, ntfs: 32 };
+const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]*$/;
+function labelProblem(label: string, fstype: string): string | null {
+  const l = label.trim();
+  if (!l) return "Enter a name for the disk";
+  if (!(fstype in LABEL_MAX)) return "This disk cannot be renamed";
+  if (!LABEL_RE.test(l)) return "Use letters, digits, spaces and . _ - in the disk name";
+  if (new TextEncoder().encode(l).length > LABEL_MAX[fstype]) return `At most ${LABEL_MAX[fstype]} characters on this disk`;
+  return null;
+}
+
+/** Rename a backup disk: the name Talon, Windows and macOS show for it. */
+function RenameDisk({ t, onClose }: { t: Task; onClose: () => void }) {
+  const [name, setName] = useState(t.disk?.name ?? t.disk_name);
+  const problem = labelProblem(name, t.disk?.fstype ?? "");
+  const save = useAction(() => api.put(`/backup/disks/${t.disk_uuid}`, { name: name.trim() }), {
+    invalidate: ["backup", "dashboard"],
+    success: "Disk renamed",
+    onSuccess: onClose,
+  });
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Rename disk"
+      description="The name Talon, Windows and macOS show for this disk. Its backups are not changed."
+      footer={
+        <>
+          <FormHint text={problem} />
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={!!problem || name.trim() === (t.disk?.name ?? t.disk_name)} loading={save.isPending} onClick={() => save.mutate()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <Field label="Disk name">
+        <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={LABEL_MAX[t.disk?.fstype ?? ""] ?? 32} />
+      </Field>
+    </Modal>
+  );
+}
 const keepText = (k: number) => (k === 0 ? "Off" : k === 365 ? "1 year" : `${k} days`);
 const whenText = (t: Pick<Task, "when" | "time">) =>
   t.when === "plug" ? "Runs when the disk is plugged in" : t.when === "daily" ? `Runs every day at ${t.time}` : `Runs when plugged in and every day at ${t.time}`;
@@ -98,6 +143,7 @@ function TaskCard({ t, onEdit, backupDir }: { t: Task; onEdit: () => void; backu
   const [confirm, setConfirm] = useState(false);
   const [restore, setRestore] = useState(false);
   const [log, setLog] = useState(false);
+  const [rename, setRename] = useState(false);
   const running = t.progress.state === "running";
   return (
     <Card className={ITEM_CARD}>
@@ -193,6 +239,9 @@ function TaskCard({ t, onEdit, backupDir }: { t: Task; onEdit: () => void; backu
           <MenuItem icon={<FileText />} onClick={() => setLog(true)}>
             View log
           </MenuItem>
+          <MenuItem icon={<PenLine />} disabled={!t.connected} onClick={() => setRename(true)}>
+            Rename disk
+          </MenuItem>
           <MenuItem icon={<Trash2 />} danger onClick={() => setConfirm(true)}>
             Delete
           </MenuItem>
@@ -200,6 +249,7 @@ function TaskCard({ t, onEdit, backupDir }: { t: Task; onEdit: () => void; backu
       </div>
       </div>
 
+      {rename && <RenameDisk t={t} onClose={() => setRename(false)} />}
       {restore && t.disk && (
         <Modal open onClose={() => setRestore(false)} title="Restore" description="Choose a version; it opens in Files, where you can copy back a file, a folder or everything">
           <div className="flex flex-wrap gap-2">
@@ -285,10 +335,13 @@ function Wizard({ info, task, onClose }: { info: Info; task: Task | null; onClos
   const [prep, setPrep] = useState<string | null>(null);
   const [erase, setErase] = useState(false);
   const blank = info.prepare.find((b) => b.disk === prep);
+  // the disk's name: a prepared disk gets "Talon Backup" unless another is entered
+  const [diskLabel, setDiskLabel] = useState(() => info.disks.find((x) => x.uuid === disk)?.name ?? "");
   const pick = (uuid: string | null, dev: string | null) => {
     setDisk(uuid ?? "");
     setPrep(dev);
     setErase(false);
+    setDiskLabel(dev ? "Talon Backup" : (info.disks.find((x) => x.uuid === uuid)?.name ?? ""));
   };
   // volume -> "all", or the chosen folders on it
   const [sel, setSel] = useState<Record<string, "all" | string[]>>(() =>
@@ -307,9 +360,11 @@ function Wizard({ info, task, onClose }: { info: Info; task: Task | null; onClos
   const timeOk = /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
   const target = blank?.name ?? d?.name;
   const fallback = !target ? "Backup" : /backup/i.test(target) ? target : `Backup to ${target}`;
+  const labelFs = blank ? "ext4" : (d?.fstype ?? "");
+  const labelErr = !editing && (blank || (d && d.fstype in LABEL_MAX)) ? labelProblem(diskLabel, labelFs) : null;
   const body = { name: name.trim() || (task?.name ?? fallback), disk_uuid: disk, sources, when, time, eject, keep_days: keep };
   const save = useAction(
-    () => (editing ? api.put(`/backup/${task!.id}`, body) : api.post("/backup", { ...body, ...(blank ? { prepare_disk: blank.disk } : {}), run_now: true })),
+    () => (editing ? api.put(`/backup/${task!.id}`, body) : api.post("/backup", { ...body, ...(blank ? { prepare_disk: blank.disk } : {}), disk_label: diskLabel.trim(), run_now: true })),
     {
       invalidate: ["backup"],
       success: editing ? "Backup saved" : blank ? `Preparing ${blank.disk}; the first backup follows` : "Backup created; the first run has started",
@@ -329,7 +384,7 @@ function Wizard({ info, task, onClose }: { info: Info; task: Task | null; onClos
         ? "Choose a disk"
         : blank && !erase
           ? "Confirm that the disk may be erased"
-          : null
+          : labelErr
       : step === 1
         ? !sources.length
           ? "Choose what to back up"
@@ -339,7 +394,7 @@ function Wizard({ info, task, onClose }: { info: Info; task: Task | null; onClos
             ? "Enter the time as hh:mm"
             : null
           : null;
-  const canNext = step === 0 ? !!d || (!!blank && erase) : step === 1 ? sources.length > 0 : step === 2 ? timeOk || when === "plug" : true;
+  const canNext = step === 0 ? (!!d || (!!blank && erase)) && !labelErr : step === 1 ? sources.length > 0 : step === 2 ? timeOk || when === "plug" : true;
   return (
     <Modal
       open
@@ -408,6 +463,13 @@ function Wizard({ info, task, onClose }: { info: Info; task: Task | null; onClos
               </span>
             </label>
           )}
+          {(d || blank) && !(d && !(d.fstype in LABEL_MAX)) && (
+            <div className="pt-2">
+              <Field label="Disk name" hint="What Talon, Windows and macOS show for this disk">
+                <Input value={diskLabel} onChange={(e) => setDiskLabel(e.target.value)} maxLength={LABEL_MAX[labelFs] ?? 32} />
+              </Field>
+            </div>
+          )}
         </div>
       )}
       {step === 1 && <SourcePicker volumes={info.sources} sel={sel} onChange={setSel} />}
@@ -471,7 +533,7 @@ function Wizard({ info, task, onClose }: { info: Info; task: Task | null; onClos
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={body.name} maxLength={60} />
           </Field>
           <dl className="space-y-1.5 rounded-xl bg-zinc-50 p-3.5 text-[13px] dark:bg-white/[0.03]">
-            <Row k="Disk" v={task ? task.disk_name : blank ? `${blank.name} (erased and prepared)` : d ? `${d.name} (${d.fs_label})` : "—"} />
+            <Row k="Disk" v={task ? task.disk_name : blank ? `${diskLabel.trim()} (${blank.name}, erased and prepared)` : d ? `${diskLabel.trim() || d.name} (${d.fs_label})` : "—"} />
             <Row k="What" v={describe(sources)} />
             <Row k="When" v={whenText({ when, time })} />
             <Row k="Versions" v={versions && keep > 0 ? `Kept for ${keepText(keep)}` : "One copy, kept up to date"} />

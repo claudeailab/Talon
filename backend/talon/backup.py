@@ -34,6 +34,10 @@ from .scheduler import parse_progress
 from .util import DATE_FORMATS, UserError, date_pattern, run, write_atomic
 
 ROOT_DIR = "Talon Backup"
+DEFAULT_LABEL = "Talon Backup"               # the name of a disk Talon prepares, unless another is chosen
+# the longest name each filesystem takes (bytes)
+LABEL_MAX = {"ext2": 16, "ext3": 16, "ext4": 16, "vfat": 11, "exfat": 15, "ntfs": 32}
+LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]*$")
 STAMP_FMT = "%Y-%m-%d_%H%M"                  # names of versions made before 1.0.144
 STAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}$")
 MARKER = ".talon-version"                    # in each version: when it was made (seconds)
@@ -314,18 +318,57 @@ class Backup:
                 "sources": sources, "when": when, "time": t, "eject": bool(data.get("eject", (old or {}).get("eject", True))),
                 "keep_days": keep}
 
+    @staticmethod
+    def clean_label(label, fstype: str) -> str:
+        label = " ".join(str(label or "").split())
+        if not label:
+            raise UserError("Enter a name for the disk")
+        if fstype not in LABEL_MAX:
+            raise UserError("Disks with this filesystem cannot be renamed here")
+        if not LABEL_RE.match(label):
+            raise UserError("Use letters, digits, spaces and . _ - in the disk name")
+        if len(label.encode()) > LABEL_MAX[fstype]:
+            raise UserError(f"The disk name can be at most {LABEL_MAX[fstype]} characters on this disk")
+        return label
+
+    def rename_disk(self, disk_uuid: str, label: str, actor: str) -> dict:
+        """Rename a backup disk (its filesystem label); its backups are not touched."""
+        d = next((x for x in self.disks() if x["uuid"] == disk_uuid), None)
+        if not d:
+            raise UserError("Plug in the backup disk first")
+        label = self.clean_label(label, d["fstype"])
+        if label != d["name"]:
+            self.nas.p.set_fs_label(d["dev"], d["fstype"], label, lambda _l: None)
+
+            def upd(s):
+                for t in s.get("usb_backup", {}).values():
+                    if t.get("disk_uuid") == disk_uuid:
+                        t["disk_name"] = label
+            self.state.update(upd)
+            self.state.log_activity(actor, f"Renamed backup disk {d['name']} to {label}", "info", "backup")
+        return {"name": label}
+
     def create(self, data: dict, actor: str) -> dict:
         prep = str(data.get("prepare_disk") or "")
+        label = rename_to = None
         if prep:
             blank = next((b for b in self.blank_disks() if b["disk"] == prep), None)
             if not blank:
                 raise UserError(f"Disk {prep} cannot be prepared for backups")
+            label = self.clean_label(data.get("disk_label") or DEFAULT_LABEL, "ext4")
             data = {**data, "disk_uuid": ""}
         task = {"id": uuid.uuid4().hex[:10], **self._clean(data, None, preparing=bool(prep)), "created": time.time(), "last": None}
         if prep:
-            task.update(disk_name=blank["name"], disk_size=blank["size"], versions=True)
+            task.update(disk_name=label, disk_size=blank["size"], versions=True, prep_label=label)
+        elif data.get("disk_label"):
+            d = next((x for x in self.disks() if x["uuid"] == task["disk_uuid"]), None)
+            if d and " ".join(str(data["disk_label"]).split()) != d["name"]:
+                rename_to = self.clean_label(data["disk_label"], d["fstype"])   # checked before anything is saved
         self.state.update(lambda d: d.setdefault("usb_backup", {}).__setitem__(task["id"], task))
         self.state.log_activity(actor, f"Created backup {task['name']}", "info", "backup")
+        if rename_to:
+            self.rename_disk(task["disk_uuid"], rename_to, actor)
+            task["disk_name"] = self._get(task["id"])["disk_name"]
         if prep:
             with self._lock:
                 self.progress[task["id"]] = {"state": "running", "share": "Preparing the disk", "index": 0, "total": 0,
@@ -338,7 +381,7 @@ class Backup:
         """Erase and format the chosen disk as ext4, then (optionally) run the first backup."""
         tid = task["id"]
         try:
-            part = self.nas.p.format_backup_disk(disk, "Talon Backup", lambda _l: None)
+            part = self.nas.p.format_backup_disk(disk, task.get("prep_label") or DEFAULT_LABEL, lambda _l: None)
             self._uuid_cache.clear()
             u = self._uuid(part, "ext4")
             if not u:

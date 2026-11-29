@@ -1,3 +1,6 @@
+## 1.0.213
+- Backups: name the backup disk in the wizard, and rename it later
+
 ## 1.0.212
 - Dashboard: backup disks in the Storage card, with the last backup and how full they are
 

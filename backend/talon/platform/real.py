@@ -559,6 +559,21 @@ class RealPlatform:
             return int(cp.stdout.strip() or 0) if cp.returncode == 0 else 0
         return int(read_file(f"/sys/class/block/{dev}/size", "0").strip() or 0) * 512
 
+    def set_fs_label(self, dev: str, fstype: str, label: str, log: Logger) -> None:
+        """Rename a filesystem (its label: the name Windows, macOS and Talon show)."""
+        tools = {"ext2": ("e2label", "e2fsprogs"), "ext3": ("e2label", "e2fsprogs"), "ext4": ("e2label", "e2fsprogs"),
+                 "vfat": ("fatlabel", "dosfstools"), "exfat": ("exfatlabel", "exfatprogs"), "ntfs": ("ntfslabel", "ntfs-3g")}
+        if fstype not in tools:
+            raise UserError("Disks with this filesystem cannot be renamed here")
+        tool, pkg = tools[fstype]
+        if not shutil.which(tool):
+            run(["apt-get", "install", "-y", "-q", pkg], timeout=900, log=log,
+                env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"})
+        run([tool, _dev(dev), label], timeout=60, log=log)
+        # lsblk reads names from udev: tell it about the change
+        run(["udevadm", "trigger", "--action=change", _dev(dev)], check=False, log=log)
+        run(["udevadm", "settle", "--timeout=10"], check=False, log=log)
+
     def format_backup_disk(self, disk: str, label: str, log: Logger) -> str:
         """Erase a disk and give it one ext4 partition for backups; returns the partition."""
         self.wipe_disk(disk, log)
