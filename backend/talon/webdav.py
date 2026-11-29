@@ -7,8 +7,9 @@ users have no password Talon knows). Each user sees the shared folders they may
 open, with the same Read or Read & write access as over SMB, including folder
 permissions. Deleted files go to the shared folder's recycle bin when it is on.
 
-The iPhone app also asks for picture previews (GET ?thumb=<size>) and searches by name
-(GET <folder>/?search=<text>, JSON).
+The iPhone app also asks for picture previews (GET ?thumb=<size>), searches by name
+(GET <folder>/?search=<text>, JSON) and shows the recycle bin (/dav/?recycle=list,
+restore, delete: JSON; users see what they deleted themselves, administrators all).
 
 Implements what clients use: OPTIONS, PROPFIND (depth 0 and 1), GET/HEAD (with
 ranges), PUT, DELETE, MKCOL, MOVE, COPY, PROPPATCH and LOCK/UNLOCK (advisory, for
@@ -19,6 +20,7 @@ import base64
 import email.utils
 import hashlib
 import html
+import json
 import mimetypes
 import os
 import secrets
@@ -34,6 +36,7 @@ from xml.etree import ElementTree as ET
 from starlette.requests import Request
 
 from . import thumbs
+from .restore import KEEP_DAYS, RECYCLE
 from .folderperms import has_default_acl
 from starlette.responses import FileResponse, JSONResponse, Response
 
@@ -139,6 +142,8 @@ class WebDav:
             return self._options()
         if m == "PROPFIND":
             return await self._propfind(req, user, rel)
+        if "recycle" in req.query_params and not rel:
+            return await self._recycle(req, user, req.query_params.get("recycle", ""))
         if m == "GET" and "search" in req.query_params:
             return await self._search(user, rel, req.query_params.get("search", ""))
         if m == "GET" and req.query_params.get("thumb"):
@@ -365,6 +370,83 @@ class WebDav:
             ET.SubElement(ps, "{DAV:}status").text = "HTTP/1.1 200 OK"
         return _xml(root)
 
+    # ------------------------------------------------------------ recycle bin (?recycle=…)
+    async def _recycle(self, req: Request, user: str, action: str) -> Response:
+        if action == "list":
+            return JSONResponse(await _threaded(self._bin, user))
+        if req.method.upper() != "POST" or action not in ("restore", "delete"):
+            raise DavError(405, "Method not allowed")
+        try:
+            body = json.loads((await req.body()) or b"{}")
+            picked = [(str(i["volume"]), str(i["id"])) for i in body.get("items") or []]
+        except (ValueError, KeyError, TypeError):
+            raise DavError(400, "Invalid request")
+        n = await _threaded(self._bin_change, user, action, picked)
+        return JSONResponse({"restored" if action == "restore" else "deleted": n})
+
+    def _bin_place(self, user: str, volume: str, vid: str, admin: bool,
+                   shares: Dict[str, Tuple[dict, str]]) -> Optional[Tuple[List[str], str]]:
+        """For a recycle bin item: (where it was, as a /dav path, and who deleted it),
+        or None when this user may not see it. Users see what they deleted themselves
+        in shared folders they may still change; administrators see everything."""
+        parts = os.path.normpath(vid).split(os.sep)
+        if RECYCLE not in parts:            # OneDrive's previous versions: on the Browser page only
+            return None
+        i = parts.index(RECYCLE)
+        if i + 2 >= len(parts):
+            return None
+        by, was = parts[i + 1], parts[:i] + parts[i + 2:-1]
+        if admin:
+            return [VOLUME_PREFIX + volume] + was, by
+        if by != user:
+            return None
+        for name, (s, access) in shares.items():
+            folder = [p for p in str(s.get("folder") or "").split("/") if p]
+            if s.get("volume") == volume and access == "rw" and parts[:i] == folder:
+                return [name] + was[len(folder):], by
+        return None
+
+    def _bin(self, user: str) -> dict:
+        out: List[dict] = []
+        restore = self.nas.restore
+        admin, shares = self._admin(user), self._shares(user)
+        for v in self.nas.files.volumes():
+            if not v["mounted"]:
+                continue
+            try:
+                items = restore.bin(v["name"])["items"]
+            except Exception:   # noqa: BLE001 - a volume that is not available right now
+                continue
+            for it in items:
+                hit = self._bin_place(user, v["name"], it["id"], admin, shares)
+                if hit:
+                    out.append({"volume": v["name"], "id": it["id"], "name": it["name"], "was_in": hit[0],
+                                "by": it["by"], "deleted": it["deleted"], "size": it["size"]})
+        out.sort(key=lambda i: -i["deleted"])
+        return {"keep_days": KEEP_DAYS, "items": out}
+
+    def _bin_change(self, user: str, action: str, picked: List[Tuple[str, str]]) -> int:
+        by_volume: Dict[str, List[str]] = {}
+        admin, shares = self._admin(user), self._shares(user)
+        for volume, vid in picked:
+            if not self._bin_place(user, volume, vid, admin, shares):
+                raise DavError(403, "You may not change this item")
+            by_volume.setdefault(volume, []).append(vid)
+        n = 0
+        for volume, ids in by_volume.items():
+            try:
+                if action == "restore":
+                    n += self.nas.restore.restore_items(volume, ids)
+                else:
+                    n += self.nas.restore.delete_items(volume, ids)
+            except Exception as e:   # noqa: BLE001 - UserError and friends
+                raise DavError(400, str(e))
+        if n:
+            what = "Restored" if action == "restore" else "Deleted for good"
+            self.nas.state.log_activity(user, f"WebDAV: {what} {n} item{'s' if n != 1 else ''} from the recycle bin",
+                                        "info", "files")
+        return n
+
     # ------------------------------------------------------------ search (?search=<text>)
     async def _search(self, user: str, parts: List[str], query: str) -> Response:
         """Files and folders whose name contains the text, in a folder and everything below it
@@ -535,6 +617,13 @@ class WebDav:
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             shutil.move(target, dest)
             os.utime(dest)                                    # the 30 days start now
+            self._count(user, share["name"], "deleted")
+            # tells the app where it went, for its Undo button
+            try:
+                vid = os.path.relpath(dest, os.path.realpath(self.nas.files._root(share["volume"])))
+            except Exception:   # noqa: BLE001
+                vid = ""
+            return Response(status_code=204, headers={"X-Talon-Recycled": urllib.parse.quote(f"{share['volume']}/{vid}")} if vid else {})
         elif os.path.isdir(target) and not os.path.islink(target):
             shutil.rmtree(target)
         else:

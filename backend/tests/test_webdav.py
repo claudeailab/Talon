@@ -129,6 +129,44 @@ def test_webdav_picture_previews(client):
     assert client.get("/dav/Documents/notes.txt?thumb=64", headers=h).status_code == 404
 
 
+def test_recycle_bin_from_the_app(client):
+    import urllib.parse
+    client.post("/api/services/webdav/enable")
+    for n in ("zoe", "max"):
+        assert client.post("/api/users", json={"name": n, "password": "longenough1"}).status_code == 200
+    doc = next(s for s in client.get("/api/shares").json() if s["name"] == "Documents")
+    doc["users"] = {**doc["users"], "zoe": "rw", "max": "rw"}
+    doc["smb"]["recycle_bin"] = True
+    assert client.put("/api/shares/Documents", json=doc).status_code == 200
+    z, m = _auth("zoe", "longenough1"), _auth("max", "longenough1")
+    assert client.request("MKCOL", "/dav/Documents/Bills", headers=z).status_code == 201
+    assert client.put("/dav/Documents/Bills/march.pdf", content=b"pdf", headers=z).status_code == 201
+    assert client.put("/dav/Documents/Bills/april.pdf", content=b"pdf2", headers=z).status_code == 201
+    d = client.request("DELETE", "/dav/Documents/Bills/march.pdf", headers=z)
+    assert d.status_code == 204
+    volume, vid = urllib.parse.unquote(d.headers["X-Talon-Recycled"]).split("/", 1)
+    # zoe sees what she deleted, where it was; max sees nothing
+    items = client.get("/dav/?recycle=list", headers=z).json()["items"]
+    assert [(i["name"], i["was_in"], i["by"]) for i in items] == [("march.pdf", ["Documents", "Bills"], "zoe")]
+    assert client.get("/dav/?recycle=list", headers=m).json()["items"] == []
+    pick = {"items": [{"volume": volume, "id": vid}]}
+    assert client.post("/dav/?recycle=restore", json=pick, headers=m).status_code == 403
+    assert client.post("/dav/?recycle=restore", json=pick, headers=z).json() == {"restored": 1}
+    assert client.get("/dav/Documents/Bills/march.pdf", headers=z).content == b"pdf"
+    # a whole folder: undo puts it back in one piece; delete for good empties the bin
+    d = client.request("DELETE", "/dav/Documents/Bills/", headers=z)
+    volume, vid = urllib.parse.unquote(d.headers["X-Talon-Recycled"]).split("/", 1)
+    assert len(client.get("/dav/?recycle=list", headers=z).json()["items"]) == 2
+    assert client.get("/dav/?recycle=list", headers=_auth()).json()["items"][0]["was_in"][0].startswith("Volume ")
+    assert client.post("/dav/?recycle=restore", json={"items": [{"volume": volume, "id": vid}]}, headers=z).json() == {"restored": 1}
+    assert client.get("/dav/Documents/Bills/april.pdf", headers=z).content == b"pdf2"
+    assert client.request("DELETE", "/dav/Documents/Bills/april.pdf", headers=z).status_code == 204
+    gone = [{"volume": i["volume"], "id": i["id"]} for i in client.get("/dav/?recycle=list", headers=z).json()["items"]]
+    assert client.post("/dav/?recycle=delete", json={"items": gone}, headers=z).json() == {"deleted": 1}
+    assert client.get("/dav/?recycle=list", headers=z).json()["items"] == []
+    assert client.post("/dav/?recycle=restore", json={"items": [{"volume": volume, "id": "../../etc/passwd"}]}, headers=z).status_code == 403
+
+
 def test_users_get_only_the_shared_folders_given_to_them(client):
     client.post("/api/services/webdav/enable")
     assert client.post("/api/users", json={"name": "zoe", "password": "longenough1"}).status_code == 200

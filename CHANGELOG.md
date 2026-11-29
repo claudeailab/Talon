@@ -1,3 +1,7 @@
+## 1.0.208
+- iPhone app: Recently deleted, to restore files from the recycle bin
+- iPhone app: Undo right after a delete
+
 ## 1.0.207
 - README: an invitation to inspect the code and send issues or pull requests
 

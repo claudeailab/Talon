@@ -233,7 +233,7 @@ class Restore:
         for vid in ids:
             src = self._inside(root, vid)
             kind, base, original = self._kind(root, src)
-            if not os.path.isfile(src):
+            if not (os.path.isfile(src) or (kind == "recycle" and os.path.isdir(src) and not os.path.islink(src))):
                 continue
             dest = _free_name(original)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -252,10 +252,14 @@ class Restore:
         for vid in ids:
             src = self._inside(root, vid)
             kind, base, _orig = self._kind(root, src)
-            if os.path.isfile(src):
+            if os.path.isfile(src) or os.path.islink(src):
                 os.unlink(src)
-                _prune_empty(src, os.path.join(base, VERSIONS if kind == "version" else RECYCLE))
-                n += 1
+            elif kind == "recycle" and os.path.isdir(src):
+                shutil.rmtree(src)
+            else:
+                continue
+            _prune_empty(src, os.path.join(base, VERSIONS if kind == "version" else RECYCLE))
+            n += 1
         return n
 
     # ------------------------------------------------------------ clean-up

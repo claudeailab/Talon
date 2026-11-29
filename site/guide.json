@@ -691,6 +691,7 @@
        "In the app, enter the address you open Talon with, and a Talon user name and password.",
        "The first time, the app shows the fingerprint of Talon's certificate. Check that it matches **Certificate fingerprint** under [Settings → Network](/settings?tab=network), then tap **Trust**.",
        "**Files**: open the shared folders (pictures show a small preview), preview and share files, upload files and photos, create folders, swipe to delete. Pull down for the search bar: it finds files and folders by name in the folder you are in and everything below it (at the top: everything you may open).",
+       "**Recently deleted** (below your folders): what you deleted from the app, Windows or macOS, kept for 30 days. Swipe left to **Restore** it where it was or **Delete** it for good; **Select** handles several at once. Right after a delete, **Undo** puts it back. Administrators see everything that was deleted.",
        "**Photos**: choose a folder, then **Back up now**. **Back up new photos when the app opens** sends new photos by itself each time you open the app. Administrators can choose any folder on a volume (listed as **Volume <name>**), others a folder in a shared folder they may change. Photos go into a folder per year and month (the month written like **Settings → General → Format**, e.g. 2026/11-2026), as the original files with their dates; each photo is uploaded once. Turn on **Back up when the app opens** to send new photos each time."
       ]
      },

@@ -13,6 +13,22 @@ struct DavItem: Identifiable, Hashable {
     var id: String { path.joined(separator: "/") }
 }
 
+/// Something in the recycle bin. `wasIn` is the folder it was in, as a path inside /dav.
+struct Deleted: Decodable, Hashable {
+    struct Ref: Codable, Hashable { let volume: String; let id: String }
+    let volume: String
+    let id: String
+    let name: String
+    let wasIn: [String]
+    let by: String
+    let deleted: Double
+    let size: Int64
+    var ref: Ref { Ref(volume: volume, id: id) }
+    var key: String { volume + "/" + id }
+    var date: Date { Date(timeIntervalSince1970: deleted) }
+    enum CodingKeys: String, CodingKey { case volume, id, name, wasIn = "was_in", by, deleted, size }
+}
+
 enum DavError: LocalizedError {
     /// the NAS uses its own certificate; the user can trust it after checking the fingerprint
     case untrusted(fingerprint: String)
@@ -240,8 +256,43 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         try ok(data, resp, [405])
     }
 
-    func delete(_ item: DavItem) async throws {
+    /// Deletes a file or folder; when it went to the recycle bin, where it is there (for Undo).
+    @discardableResult
+    func delete(_ item: DavItem) async throws -> Deleted.Ref? {
         let (data, resp) = try await send(request("DELETE", item.path, dir: item.isDir))
+        try ok(data, resp)
+        guard let h = resp.value(forHTTPHeaderField: "X-Talon-Recycled")?.removingPercentEncoding,
+              let slash = h.firstIndex(of: "/") else { return nil }
+        return Deleted.Ref(volume: String(h[..<slash]), id: String(h[h.index(after: slash)...]))
+    }
+
+    // MARK: recycle bin
+
+    struct RecycleBin: Decodable {
+        let keepDays: Int
+        let items: [Deleted]
+        enum CodingKeys: String, CodingKey { case keepDays = "keep_days", items }
+    }
+
+    /// What this user deleted (an administrator: everything), newest first.
+    func recycleBin() async throws -> RecycleBin {
+        var r = request("GET", [], dir: true)
+        r.url = URL(string: r.url!.absoluteString + "?recycle=list")
+        let (data, resp) = try await send(r)
+        try ok(data, resp)
+        guard let bin = try? JSONDecoder().decode(RecycleBin.self, from: data) else {
+            throw DavError.unreachable("This NAS cannot show the recycle bin yet. Update Talon to the latest version.")
+        }
+        return bin
+    }
+
+    /// Restores items, or deletes them for good (`restore: false`).
+    func recycle(_ refs: [Deleted.Ref], restore: Bool) async throws {
+        var r = request("POST", [], dir: true)
+        r.url = URL(string: r.url!.absoluteString + "?recycle=" + (restore ? "restore" : "delete"))
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONEncoder().encode(["items": refs])
+        let (data, resp) = try await send(r)
         try ok(data, resp)
     }
 

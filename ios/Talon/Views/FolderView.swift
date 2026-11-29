@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 struct FolderView: View {
     let path: [String]
     let title: String
+    /// the first screen of the Files tab (also when it opened the only volume or shared folder)
+    var isRoot = false
     @Environment(\.dav) private var dav
     @State private var items: [DavItem]?
     @State private var error: String?
@@ -23,6 +25,8 @@ struct FolderView: View {
     @State private var query = ""
     @State private var found: (items: [DavItem], more: Bool)?
     @State private var searchError: String?
+    /// the last delete, for a few seconds: Undo puts it back
+    @State private var undo: (name: String, ref: Deleted.Ref)?
 
     private var searching: Bool { query.trimmingCharacters(in: .whitespaces).count >= 2 }
 
@@ -37,7 +41,7 @@ struct FolderView: View {
     var body: some View {
         if let only = onlyOne {
             // just one volume or shared folder: open it straight away
-            FolderView(path: only.path, title: only.name)
+            FolderView(path: only.path, title: only.name, isRoot: true)
         } else {
             folder
         }
@@ -54,6 +58,7 @@ struct FolderView: View {
                     List {
                         ForEach(items) { item in row(item) }
                             .onDelete(perform: deleteAction(items))
+                        if path.isEmpty || isRoot { recentlyDeleted }
                     }
                     .listStyle(.plain)
                 }
@@ -83,7 +88,12 @@ struct FolderView: View {
                 .disabled(uploading != nil)
             }
         }
-        .safeAreaInset(edge: .bottom) { progressBar }
+        .safeAreaInset(edge: .bottom) { VStack(spacing: 0) { undoBar; progressBar } }
+        .task(id: undo?.ref) {
+            guard undo != nil else { return }
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if !Task.isCancelled { withAnimation { undo = nil } }
+        }
         .overlay { if let opening { busy("Opening \(opening)…") } }
         .quickLookPreview($preview)
         .alert("Something went wrong", isPresented: Binding(get: { errorAlert != nil }, set: { if !$0 { errorAlert = nil } })) {
@@ -99,7 +109,7 @@ struct FolderView: View {
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) { if let d = deleting { Task { await delete(d) } } }
         } message: {
-            Text("It goes to the shared folder's recycle bin when that is on.")
+            Text("You can restore it from Recently deleted for 30 days (when the shared folder's recycle bin is on).")
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result { Task { await upload(files: urls) } }
@@ -112,6 +122,33 @@ struct FolderView: View {
     }
 
     // MARK: rows
+
+    private var recentlyDeleted: some View {
+        Section {
+            NavigationLink {
+                RecycleView()
+            } label: {
+                Label("Recently deleted", systemImage: "trash").foregroundStyle(.primary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var undoBar: some View {
+        if let u = undo {
+            HStack {
+                Text("\u{201C}\(u.name)\u{201D} deleted").lineLimit(1)
+                Spacer()
+                Button("Undo") { Task { await restore(u.ref) } }.fontWeight(.semibold)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .foregroundStyle(.white)
+            .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 16).padding(.bottom, 8)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
 
     /// swipe to delete, inside a shared folder (not on the list of shared folders)
     private func deleteAction(_ items: [DavItem]) -> ((IndexSet) -> Void)? {
@@ -319,7 +356,17 @@ struct FolderView: View {
 
     private func delete(_ item: DavItem) async {
         guard let dav else { return }
-        do { try await dav.delete(item); await load() } catch { show(error) }
+        do {
+            let ref = try await dav.delete(item)
+            await load()
+            if let ref { withAnimation { undo = (item.name, ref) } }
+        } catch { show(error) }
+    }
+
+    private func restore(_ ref: Deleted.Ref) async {
+        guard let dav else { return }
+        withAnimation { undo = nil }
+        do { try await dav.recycle([ref], restore: true); await load() } catch { show(error) }
     }
 
     private func upload(files: [URL]) async {
