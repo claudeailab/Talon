@@ -41,7 +41,7 @@ PARTIAL = ".partial"                         # a version still being copied
 CURRENT = "Current"                          # the single copy on FAT32 / exFAT
 MEDIA = {"usb": "USB disk", "hdd": "SATA hard disk", "ssd": "SATA SSD", "nvme": "NVMe SSD"}   # by disk kind
 LINKS_FS = {"ext2", "ext3", "ext4", "xfs", "btrfs", "ntfs", "ntfs3"}
-KEEP_CHOICES = (7, 14, 30, 90, 365)
+KEEP_CHOICES = (0, 7, 14, 30, 90, 365)            # 0: earlier versions off, one copy kept up to date
 WHEN = ("plug", "daily", "both")
 ENV = {"DEBIAN_FRONTEND": "noninteractive"}
 
@@ -524,10 +524,19 @@ class Backup:
             if n.endswith(PARTIAL):
                 self._log(tid, f"Removing {n}, left unfinished by an earlier run")
                 shutil.rmtree(os.path.join(base, n), ignore_errors=True)
-        versions = disk["fstype"] in LINKS_FS
+        links = disk["fstype"] in LINKS_FS                     # can keep versions (hard links)
+        versions = links and int(task.get("keep_days", 30)) > 0
         settings = self.state.get("settings")
+        if links and not versions and not os.path.isdir(os.path.join(base, CURRENT)):
+            # earlier versions were just turned off: the newest one becomes the single copy
+            newest = next((v["name"] for v in list_versions(base) if v["at"] is not None), None)
+            if newest:
+                os.rename(os.path.join(base, newest), os.path.join(base, CURRENT))
+                self._log(tid, f"Earlier versions are off: {newest} becomes the single copy in {CURRENT}")
         if versions:
             prev = next((v["name"] for v in list_versions(base) if v["at"] is not None), None)
+            if not prev and os.path.isdir(os.path.join(base, CURRENT)):
+                prev = CURRENT                                 # versions turned back on: start from the copy
             at = time.time()
             stamp = snapshot_name(at, settings)
             while os.path.exists(os.path.join(base, stamp)):   # twice in one minute
@@ -542,10 +551,11 @@ class Backup:
         else:
             stamp, prev, dest = CURRENT, None, os.path.join(base, CURRENT)
             os.makedirs(dest, exist_ok=True)
-            self._log(tid, f"Updating the copy in {CURRENT} ({disk['fs_label']} keeps no earlier versions)")
+            self._log(tid, f"Updating the copy in {CURRENT} " + ("(earlier versions are off)" if links else
+                                                                  f"({disk['fs_label']} keeps no earlier versions)"))
         finished = False
         try:
-            self._copy(task, items, dest, prev, versions)
+            self._copy(task, items, dest, prev, links)
             finished = tid not in self._stop
         finally:
             if versions and not finished:                      # stopped or failed: no half version is left
@@ -557,6 +567,13 @@ class Backup:
             os.rename(dest, os.path.join(base, stamp))
             for old in to_prune(list_versions(base), task["keep_days"], time.time()):
                 self._log(tid, f"Removing version {old}, older than {task['keep_days']} days")
+                shutil.rmtree(os.path.join(base, old), ignore_errors=True)
+            if os.path.isdir(os.path.join(base, CURRENT)):    # the single copy from when versions were off
+                self._log(tid, f"Removing the single copy in {CURRENT}: earlier versions are on again")
+                shutil.rmtree(os.path.join(base, CURRENT), ignore_errors=True)
+        elif links:
+            for old in [v["name"] for v in list_versions(base) if v["at"] is not None]:
+                self._log(tid, f"Removing version {old}: earlier versions are off")
                 shutil.rmtree(os.path.join(base, old), ignore_errors=True)
         run(["sync"], check=False, timeout=600)
         snaps = list_versions(base)
@@ -572,7 +589,7 @@ class Backup:
                 d["usb_backup"][tid]["usage"] = usage
         self.state.update(keep)
 
-    def _copy(self, task: dict, items: List[dict], dest: str, prev: Optional[str], versions: bool) -> None:
+    def _copy(self, task: dict, items: List[dict], dest: str, prev: Optional[str], links: bool) -> None:
         """rsync each folder into the version, logging every file copied or deleted."""
         tid = task["id"]
         p = self.progress[tid]
@@ -586,7 +603,7 @@ class Backup:
             os.makedirs(target, exist_ok=True)
             cmd = ["nice", "-n", "10", "rsync", "--info=progress2", "--no-inc-recursive", "--delete",
                    "--out-format=>> %o %n", *EXCLUDES]
-            cmd += ["-aH"] if versions else ["-rt", "--modify-window=2"]
+            cmd += ["-aH"] if links else ["-rt", "--modify-window=2"]
             if prev and os.path.isdir(os.path.join(prev, it["dest"])):
                 cmd.append(f"--link-dest={os.path.join(prev, it['dest'])}")
             cmd += [it["path"].rstrip("/") + "/", target + "/"]
@@ -645,10 +662,12 @@ class Backup:
         disk = next((d for d in self.disks() if d["uuid"] == task["disk_uuid"]), None)
         settings = self.state.get("settings")
         now = time.time()
-        old = norm_versions(task.get("demo_snapshots")) or [
+        old = [v for v in norm_versions(task.get("demo_snapshots")) if v["at"] is not None] or [
             {"name": snapshot_name(now - k * 86400, settings), "at": now - k * 86400} for k in range(1, 6)]
-        new = {"name": snapshot_name(now, settings), "at": now}
-        self._log(tid, f"New version {new['name']}; files that did not change are linked to {old[0]['name']}")
+        off = int(task.get("keep_days", 30)) == 0
+        new = {"name": CURRENT, "at": None} if off else {"name": snapshot_name(now, settings), "at": now}
+        self._log(tid, f"Updating the copy in {CURRENT} (earlier versions are off)" if off else
+                  f"New version {new['name']}; files that did not change are linked to {old[0]['name']}")
         for i, it in enumerate(items):
             self._log(tid, f"Backing up {it['label']} ({i + 1} of {len(items)})")
             for step in range(10):
@@ -660,7 +679,7 @@ class Backup:
                 time.sleep(0.12)
             self._log(tid, f"{it['label']}: 10 files copied, 0 deleted")
 
-        snaps = sorted([v for v in old if v["name"] != new["name"]] + [new], key=lambda v: v["at"], reverse=True)
+        snaps = [new] if off else sorted([v for v in old if v["name"] != new["name"]] + [new], key=lambda v: v["at"], reverse=True)
         if disk:                                   # folders in the Files sandbox, so Restore opens something
             base = self._base(self.nas.files._root(disk["id"]))
             for snap in snaps:

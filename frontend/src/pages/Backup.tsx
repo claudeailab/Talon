@@ -38,7 +38,8 @@ type Source = { volume: string; folders: string[] };
 type VolumeSrc = { volume: string; used: number; folders: { name: string; size: number | null }[] };
 type Info = { tasks: Task[]; disks: Disk[]; prepare: Blank[]; sources: VolumeSrc[]; backup_dir: string };
 const describe = (src: Source[]) => src.map((x) => (x.folders.length ? `${x.volume}: ${x.folders.join(", ")}` : x.volume)).join(" · ");
-const KEEP = [7, 14, 30, 90, 365];
+const KEEP = [0, 7, 14, 30, 90, 365];
+const keepText = (k: number) => (k === 0 ? "Off" : k === 365 ? "1 year" : `${k} days`);
 const whenText = (t: Pick<Task, "when" | "time">) =>
   t.when === "plug" ? "Runs when the disk is plugged in" : t.when === "daily" ? `Runs every day at ${t.time}` : `Runs when plugged in and every day at ${t.time}`;
 const snapLabel = (s: Task["snapshots"][number]) => (s.at == null ? "Latest copy" : dateTime(s.at));
@@ -151,9 +152,11 @@ function TaskCard({ t, onEdit, backupDir }: { t: Task; onEdit: () => void; backu
             <Detail label="Versions">
               {t.disk && !t.disk.versions ? (
                 <span className="text-amber-600 dark:text-amber-400">{t.disk.fs_label} keeps one copy</span>
+              ) : t.keep_days === 0 ? (
+                <span>Off · one copy</span>
               ) : (
                 <span>
-                  {t.snapshots.length ? `${t.snapshots.length} kept · ` : ""}up to {t.keep_days} days
+                  {t.snapshots.length ? `${t.snapshots.length} kept · ` : ""}up to {keepText(t.keep_days)}
                 </span>
               )}
             </Detail>
@@ -449,12 +452,12 @@ function Wizard({ info, task, onClose }: { info: Info; task: Task | null; onClos
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-white/[0.03]">
               <div>
                 <div className="text-[13.5px] font-medium">Keep earlier versions</div>
-                <div className="text-xs text-zinc-500">Only changes take space</div>
+                <div className="text-xs text-zinc-500">{keep === 0 ? "One copy, kept up to date" : "Only changes take space"}</div>
               </div>
               <Select value={keep} onChange={(e) => setKeep(Number(e.target.value))} className="w-36" aria-label="Keep versions">
                 {KEEP.map((k) => (
                   <option key={k} value={k}>
-                    {k === 365 ? "1 year" : `${k} days`}
+                    {keepText(k)}
                   </option>
                 ))}
               </Select>
@@ -471,7 +474,7 @@ function Wizard({ info, task, onClose }: { info: Info; task: Task | null; onClos
             <Row k="Disk" v={task ? task.disk_name : blank ? `${blank.name} (erased and prepared)` : d ? `${d.name} (${d.fs_label})` : "—"} />
             <Row k="What" v={describe(sources)} />
             <Row k="When" v={whenText({ when, time })} />
-            <Row k="Versions" v={versions ? `Kept for ${keep === 365 ? "1 year" : `${keep} days`}` : "One copy, kept up to date"} />
+            <Row k="Versions" v={versions && keep > 0 ? `Kept for ${keepText(keep)}` : "One copy, kept up to date"} />
             <Row k="Afterwards" v={eject ? "Eject the disk" : "Leave it connected"} />
           </dl>
         </div>

@@ -640,7 +640,7 @@ export const GUIDE: Topic[] = [
               "Plug in a USB disk, or use an internal disk (SATA, eSATA or NVMe) that is not in a RAID array or used by a volume. On the [Backup](/backup) page, click **New backup**.",
               "**Disk**: choose the disk. **Ready** disks already have a filesystem and are used as they are. **Prepared when chosen** are empty disks and disks Talon cannot write to: tick **Erase … and prepare it for backups**, and Talon formats the disk (ext4, label Talon Backup) before the first backup.",
               "**What to back up**: tick a whole volume, or open it and tick folders on it. A whole volume also includes folders added to it later. The sizes and the total selected are shown.",
-              "**When**: **Whenever I plug in the disk**, **Every day** at a time you choose, or both. Turn on **Eject the disk when done** to unplug it safely afterwards, and choose how long to **Keep earlier versions**.",
+              "**When**: **Whenever I plug in the disk**, **Every day** at a time you choose, or both. Turn on **Eject the disk when done** to unplug it safely afterwards, and choose how long to **Keep earlier versions**, or **Off** for a single copy kept up to date (turning it off later keeps the newest version as that copy and removes the others).",
               "**Name**: check the summary and click **Create and back up now**.",
             ],
           },

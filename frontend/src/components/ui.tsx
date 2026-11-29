@@ -782,7 +782,6 @@ export function Modal({
     >
       <div
         className="absolute inset-0 animate-in bg-zinc-950/40 backdrop-blur-[2px] dark:bg-black/60"
-        onClick={onClose}
       />
       <div
         ref={ref}

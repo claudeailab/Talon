@@ -1,3 +1,7 @@
+## 1.0.211
+- Dialogs no longer close when you click outside them
+- Backups: earlier versions can be turned off
+
 ## 1.0.210
 - Guide: Recently deleted is the bin button in the iPhone app
 
