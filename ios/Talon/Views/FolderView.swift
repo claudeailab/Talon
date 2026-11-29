@@ -27,6 +27,10 @@ struct FolderView: View {
     @State private var searchError: String?
     /// the last delete, for a few seconds: Undo puts it back
     @State private var undo: (name: String, ref: Deleted.Ref)?
+    /// how many items are in Recently deleted (the bin button's badge, on the first screen)
+    @State private var binCount = 0
+
+    private var showsBin: Bool { path.isEmpty || isRoot }
 
     private var searching: Bool { query.trimmingCharacters(in: .whitespaces).count >= 2 }
 
@@ -58,7 +62,6 @@ struct FolderView: View {
                     List {
                         ForEach(items) { item in row(item) }
                             .onDelete(perform: deleteAction(items))
-                        if path.isEmpty || isRoot { recentlyDeleted }
                     }
                     .listStyle(.plain)
                 }
@@ -77,17 +80,14 @@ struct FolderView: View {
         .refreshable { await load() }
         .task { if items == nil { await load() } }
         .toolbar {
+            if showsBin {
+                ToolbarItem(placement: .navigationBarTrailing) { binButton }
+            }
             if inShare {
-                Menu {
-                    Button { pickingPhotos = true } label: { Label("Upload photos", systemImage: "photo") }
-                    Button { importing = true } label: { Label("Upload files", systemImage: "doc") }
-                    Button { folderName = ""; newFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .disabled(uploading != nil)
+                ToolbarItem(placement: .navigationBarTrailing) { addMenu }
             }
         }
+        .onAppear { if showsBin { Task { await countBin() } } }
         .safeAreaInset(edge: .bottom) { VStack(spacing: 0) { undoBar; progressBar } }
         .task(id: undo?.ref) {
             guard undo != nil else { return }
@@ -121,17 +121,40 @@ struct FolderView: View {
         }
     }
 
-    // MARK: rows
+    // MARK: toolbar
 
-    private var recentlyDeleted: some View {
-        Section {
-            NavigationLink {
-                RecycleView()
-            } label: {
-                Label("Recently deleted", systemImage: "trash").foregroundStyle(.primary)
-            }
+    /// Recently deleted, with the number of items in it
+    private var binButton: some View {
+        NavigationLink {
+            RecycleView()
+        } label: {
+            Image(systemName: "trash")
+                .overlay(alignment: .topTrailing) {
+                    if binCount > 0 {
+                        Text(binCount > 99 ? "99+" : String(binCount))
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Color.red, in: Capsule())
+                            .offset(x: 10, y: -8)
+                    }
+                }
         }
+        .accessibilityLabel(binCount > 0 ? "Recently deleted, \(binCount) items" : "Recently deleted")
     }
+
+    private var addMenu: some View {
+        Menu {
+            Button { pickingPhotos = true } label: { Label("Upload photos", systemImage: "photo") }
+            Button { importing = true } label: { Label("Upload files", systemImage: "doc") }
+            Button { folderName = ""; newFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
+        } label: {
+            Image(systemName: "plus")
+        }
+        .disabled(uploading != nil)
+    }
+
+    // MARK: rows
 
     @ViewBuilder
     private var undoBar: some View {
@@ -315,6 +338,11 @@ struct FolderView: View {
 
     // MARK: actions
 
+    private func countBin() async {
+        guard let dav, let bin = try? await dav.recycleBin() else { return }
+        binCount = bin.items.count
+    }
+
     private func load() async {
         guard let dav else { return }
         do {
@@ -360,6 +388,7 @@ struct FolderView: View {
             let ref = try await dav.delete(item)
             await load()
             if let ref { withAnimation { undo = (item.name, ref) } }
+            if showsBin { await countBin() }
         } catch { show(error) }
     }
 
@@ -367,6 +396,7 @@ struct FolderView: View {
         guard let dav else { return }
         withAnimation { undo = nil }
         do { try await dav.recycle([ref], restore: true); await load() } catch { show(error) }
+        if showsBin { await countBin() }
     }
 
     private func upload(files: [URL]) async {

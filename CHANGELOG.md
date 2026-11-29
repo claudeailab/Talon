@@ -1,3 +1,6 @@
+## 1.0.210
+- Guide: Recently deleted is the bin button in the iPhone app
+
 ## 1.0.209
 - README: tidier Made with love note
 
