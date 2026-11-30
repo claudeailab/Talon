@@ -169,14 +169,9 @@ struct PhotoBackupView: View {
                 Label("Talon Pro", systemImage: "star.circle.fill")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.tint)
-                Text("Automatic camera roll backup: your photos and videos are uploaded to your NAS as you take them, organized by year and month, even while the app is closed.")
-                Text(pro.product.map { "\($0.displayPrice) per month. Renews every month until you cancel." } ?? "Monthly subscription. Renews every month until you cancel.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Text("Talon is free. Browsing, opening, sharing and uploading your files cost nothing; Talon Pro adds automatic camera roll backup.")
             }
             .padding(.vertical, 4)
-        } footer: {
-            Text("Talon is free. Browsing, opening, sharing and uploading your files cost nothing; Talon Pro adds automatic camera roll backup.")
         }
         Section {
             Button { Task { await pro.subscribe() } } label: {
