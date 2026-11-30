@@ -81,7 +81,7 @@ Talon is the companion app for Talon, the free, open-source NAS software for Ras
 
 Your files go straight between your iPhone and your own NAS over HTTPS. No account with us, no cloud, no tracking.
 
-Browsing your files is free. Photo backup needs Talon Pro, a monthly subscription that renews automatically until you cancel it in your Apple ID settings.
+Talon is free. Browsing, opening, sharing and uploading your files cost nothing. The only paid feature is Talon Pro: automatic camera roll backup of your photos and videos to your NAS, a monthly subscription that renews automatically until you cancel it in your Apple ID settings.
 
 Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 Privacy Policy: https://claudeailab.github.io/Talon/privacy.html

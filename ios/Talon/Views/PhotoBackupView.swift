@@ -75,13 +75,15 @@ struct PhotoBackupView: View {
             }
             .environment(\.dav, dav)
         }
-        .task {
-            // ask for the photos right away (once); the counts need them
+        .task(id: pro.active) {
+            // ask for the photos only with Talon Pro (backup is what needs them); the counts need them
+            guard pro.active else { return }
             allowed = await PhotoBackup.authorize()
             await backup.refreshCounts(session.account)
         }
         // back from the iPhone's Settings: access may have been allowed there
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            guard pro.active else { return }
             let now = PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading
             if now != allowed {
                 allowed = now
@@ -167,14 +169,14 @@ struct PhotoBackupView: View {
                 Label("Talon Pro", systemImage: "star.circle.fill")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.tint)
-                Text("Back up your photos and videos to your NAS, sorted by year and month, also automatically in the background.")
+                Text("Automatic camera roll backup: your photos and videos are uploaded to your NAS as you take them, organized by year and month, even while the app is closed.")
                 Text(pro.product.map { "\($0.displayPrice) per month. Renews every month until you cancel." } ?? "Monthly subscription. Renews every month until you cancel.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
         } footer: {
-            Text("Browsing your files stays free.")
+            Text("Talon is free. Browsing, opening, sharing and uploading your files cost nothing; Talon Pro adds automatic camera roll backup.")
         }
         Section {
             Button { Task { await pro.subscribe() } } label: {
