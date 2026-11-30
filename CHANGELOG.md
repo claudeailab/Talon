@@ -1,3 +1,6 @@
+## 1.0.219
+- App Store upload uses the newest Xcode
+
 ## 1.0.218
 - iPhone app: Talon Pro subscription for photo backup (App Store version)
 

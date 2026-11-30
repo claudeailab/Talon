@@ -257,6 +257,12 @@ jobs:
           done
           mkdir -p ~/.appstoreconnect/private_keys
           printf '%s\n' "$ASC_KEY" > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+      - name: Use the newest Xcode (Apple accepts only apps built with a recent SDK)
+        run: |
+          x=$(ls -d /Applications/Xcode_[0-9]*.app | sort -V | tail -1)
+          sudo xcode-select -s "$x"
+          xcodebuild -version
+          case "$(xcodebuild -version | head -1)" in "Xcode 2"[6-9]*|"Xcode "[3-9]*) ;; *) echo "::error::Apple needs Xcode 26 or later; this Mac has $x"; exit 1;; esac
       - name: Generate the Xcode project
         run: brew install xcodegen && cd ios && xcodegen
       - name: Archive, sign and upload
