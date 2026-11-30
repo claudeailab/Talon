@@ -5,7 +5,7 @@ import AppIntents
 /// without opening Talon. It hands them to iOS, which uploads them in the background.
 struct BackupPhotosIntent: AppIntent {
     static var title: LocalizedStringResource = "Back up photos"
-    static var description = IntentDescription("Sends new photos from this iPhone to your Talon NAS.")
+    static var description = IntentDescription("Sends new photos to your Talon NAS.")
     static var openAppWhenRun = false
 
     @MainActor
