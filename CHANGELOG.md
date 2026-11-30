@@ -1,3 +1,6 @@
+## 1.0.220
+- App Store upload is checked by Apple's validation before it is sent
+
 ## 1.0.219
 - App Store upload uses the newest Xcode
 

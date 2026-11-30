@@ -285,7 +285,7 @@ jobs:
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
+            <key>destination</key><string>export</string>
             <key>teamID</key><string>$APPLE_TEAM_ID</string>
             <key>signingStyle</key><string>automatic</string>
             <key>uploadSymbols</key><true/>
@@ -293,4 +293,10 @@ jobs:
           PLIST
           xcodebuild -exportArchive -archivePath build/Talon.xcarchive -exportPath build/export \
             -exportOptionsPlist build/ExportOptions.plist "${auth[@]}" | tail -n 40
+          ipa=$(ls build/export/*.ipa)
+          # Apple's own checks first: nothing is sent to App Store Connect unless they pass
+          echo "Validating $ipa with Apple"
+          xcrun altool --validate-app -f "$ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" \
+            || { echo "::error::Apple's validation failed (see above); nothing was uploaded"; exit 1; }
+          xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
           echo "Uploaded build $GITHUB_RUN_NUMBER. It appears in App Store Connect → TestFlight in 5-30 minutes."
