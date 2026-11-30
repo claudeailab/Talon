@@ -242,7 +242,7 @@ jobs:
 
   appstore:
     if: github.event_name == 'workflow_dispatch' && inputs.appstore
-    runs-on: macos-15
+    runs-on: xcode-27          # GitHub's image with Xcode 27 (iOS 27 SDK)
     steps:
       - uses: actions/checkout@v7
       - name: Check the App Store Connect secrets
@@ -257,12 +257,12 @@ jobs:
           done
           mkdir -p ~/.appstoreconnect/private_keys
           printf '%s\n' "$ASC_KEY" > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
-      - name: Use the newest Xcode (Apple accepts only apps built with a recent SDK)
+      - name: Use the newest Xcode (Apple wants the iOS 27 SDK, Xcode 27, from April 2027)
         run: |
-          x=$(ls -d /Applications/Xcode_[0-9]*.app | sort -V | tail -1)
+          x=/Applications/Xcode.app                  # the image's default: Xcode 27
           sudo xcode-select -s "$x"
           xcodebuild -version
-          case "$(xcodebuild -version | head -1)" in "Xcode 2"[6-9]*|"Xcode "[3-9]*) ;; *) echo "::error::Apple needs Xcode 26 or later; this Mac has $x"; exit 1;; esac
+          case "$(xcodebuild -version | head -1)" in "Xcode 2"[7-9]*|"Xcode "[3-9]*) ;; *) echo "::error::Xcode 27 or later is needed (iOS 27 SDK); this Mac has $x"; exit 1;; esac
       - name: Generate the Xcode project
         run: brew install xcodegen && cd ios && xcodegen
       - name: Archive, sign and upload

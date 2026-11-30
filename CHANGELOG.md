@@ -1,3 +1,6 @@
+## 1.0.221
+- App Store upload builds with Xcode 27 (iOS 27 SDK)
+
 ## 1.0.220
 - App Store upload is checked by Apple's validation before it is sent
 
