@@ -115,6 +115,8 @@ export function JobDialog({ jobId, onClose }: { jobId: string | null; onClose: (
     queryFn: () => api.get<Job>(`/jobs/${jobId}`),
     enabled: !!jobId,
     refetchInterval: (q) => (q.state.data && ["success", "error"].includes(q.state.data.status) ? false : 800),
+    // keep asking while the tab is in the background, so it finishes without being looked at
+    refetchIntervalInBackground: true,
   });
   const done = data && ["success", "error"].includes(data.status);
   // when a job ends, refresh everything it may have changed (disks, RAID, volumes, ...)

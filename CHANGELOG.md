@@ -1,3 +1,6 @@
+## 1.0.216
+- Updates finish and reload the page even when its tab is in the background
+
 ## 1.0.215
 - Backups always show the disk's name, with a pencil to rename it
 

@@ -330,6 +330,8 @@ function Moving({ target, onDone }: { target: { url: string | null; mode: "dhcp"
     queryKey: ["network-pending"],
     queryFn: () => api.get<NetInfo>("/network"),
     refetchInterval: 2000,
+    // keep asking while the tab is in the background, so it finishes without being looked at
+    refetchIntervalInBackground: true,
     retry: false,
   });
   // the new address is somewhere else (not the same address made static)

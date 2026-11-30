@@ -51,6 +51,8 @@ const useOs = () =>
     queryKey: ["os-update"],
     queryFn: () => api.get<OsInfo>("/os-update"),
     refetchInterval: (q) => (q.state.data?.progress.state === "running" || q.state.data?.checking.state === "running" ? 1000 : 30000),
+    // keep asking while the tab is in the background, so it finishes without being looked at
+    refetchIntervalInBackground: true,
   });
 
 export default function UpdatesPage() {

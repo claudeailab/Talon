@@ -35,6 +35,8 @@ export function UpdateOverlay() {
     queryKey: ["update-status"],
     queryFn: () => api.get<UpdateStatus>("/update/status"),
     refetchInterval: watching ? 1500 : 20000,
+    // keep asking while the tab is in the background, so it finishes without being looked at
+    refetchIntervalInBackground: true,
     retry: false,
   });
   const health = useQuery({
@@ -42,6 +44,8 @@ export function UpdateOverlay() {
     queryFn: () => api.get<{ version: string; updating: boolean }>("/health"),
     enabled: watching,
     refetchInterval: 1500,
+    // keep asking while the tab is in the background, so it finishes without being looked at
+    refetchIntervalInBackground: true,
     retry: false,
   });
 
