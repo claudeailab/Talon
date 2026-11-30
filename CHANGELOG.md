@@ -1,3 +1,7 @@
+## 1.0.217
+- Privacy policy page on the website
+- The iPhone app can be uploaded to the App Store from GitHub
+
 ## 1.0.216
 - Updates finish and reload the page even when its tab is in the background
 

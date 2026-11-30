@@ -17,6 +17,10 @@ read & write. Turn **WebDAV** on under **Services** in Talon first.
 Talon's own HTTPS certificate is trusted once: the app shows its SHA-256 fingerprint
 when you connect for the first time.
 
+## App Store
+
+To publish it on the App Store (built, signed and uploaded by GitHub, no Mac needed), follow [APPSTORE.md](APPSTORE.md).
+
 ## Install it from Windows (sideloading)
 
 Download the unsigned app: **https://github.com/claudeailab/Talon/releases/download/ios-app/Talon.ipa**
