@@ -98,6 +98,36 @@ def test_update_auto_install_and_os_interval(client):
     assert client.put("/api/update/settings", json={"auto_time": "2:15pm"}).status_code == 400
 
 
+def test_automatic_install_asks_github_first_and_retries(tmp_path, monkeypatch):
+    from talon.config import Config
+    from talon.state import State
+    cfg = Config(state_file=str(tmp_path / "s.json"), update_status_file=str(tmp_path / "u.json"))
+    st = State(cfg.state_file)
+    u = update.Updater(cfg, st)
+    at = lambda h, m=0: time.mktime((2026, 11, 27, h, m, 0, 0, 0, -1))
+    calls = []
+    monkeypatch.setattr(update, "fetch_latest_release",
+                        lambda repo: {"tag": "v9.0.0", "name": "v9", "notes": "", "url": "", "published_at": ""})
+    monkeypatch.setattr(u, "start", lambda user: calls.append(user) or {})
+    assert u.auto_step(at(3, 5)) is None                      # off
+    u.set_auto_install(True)
+    assert u.auto_step(at(12)) is None                        # outside 03:00-05:00
+    # "How often to check" is "only manually" and nothing was checked: it asks GitHub at 03:00
+    u.set_interval(0)
+    assert u.info()["latest"] is None
+    assert u.auto_step(at(3, 5)) == "started" and calls == ["system"]
+    assert u.auto_step(at(3, 10)) is None                     # once per night
+    # a try that could not start is reported and tried again the next night
+    def boom(user):
+        raise update.UserError("systemd is busy")
+    monkeypatch.setattr(u, "start", boom)
+    assert u.auto_step(at(3, 5) + 86400) == "failed"
+    assert any("could not start" in a["message"] for a in st.activity.entries())
+    monkeypatch.setattr(u, "start", lambda user: calls.append(user) or {})
+    assert u.auto_step(at(3, 20) + 86400) is None             # not twice in one night
+    assert u.auto_step(at(3, 5) + 2 * 86400) == "started"
+
+
 def test_daily_window():
     from talon.util import daily_window
     at = lambda h, m=0: time.mktime((2026, 11, 27, h, m, 0, 0, 0, -1))

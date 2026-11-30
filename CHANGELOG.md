@@ -1,3 +1,7 @@
+## 1.0.214
+- Automatic Talon updates check for the newest version at install time
+- A failed automatic update is reported and retried the next night
+
 ## 1.0.213
 - Backups: name the backup disk in the wizard, and rename it later
 

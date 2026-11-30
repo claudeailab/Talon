@@ -259,12 +259,36 @@ class Updater:
         self.state.update(lambda d: d.__setitem__("update_auto_time", t))
         return t
 
-    def _auto_due(self) -> bool:
-        """Install by itself at night (03:00-05:00), once per new version."""
+    def _auto_tried_at(self) -> float:
+        tried = self.state.get("update_auto_tried")
+        return float(tried.get("at") or 0) if isinstance(tried, dict) else 0.0   # older releases kept a version
+
+    def auto_step(self, now: Optional[float] = None) -> Optional[str]:
+        """The nightly automatic install, once per night in its window (the chosen time and
+        two hours after). Asks GitHub first, whatever "How often to check" says, so a version
+        that came out since the last check is installed too; a try that could not start is
+        reported and tried again the next night. Returns what it did (for tests)."""
+        now = time.time() if now is None else now
+        if not self.auto_install() or not daily_window(self.auto_time(), now, self._auto_tried_at())[0]:
+            return None
+        if self.running():
+            return None
+        if self.cfg.update_check:
+            try:
+                self.check(force=True)
+            except Exception:   # noqa: BLE001 - the last good answer is kept
+                pass
         info = self.info()
-        return (self.auto_install() and info["available"] and not self.running()
-                and daily_window(self.auto_time(), time.time())[0]
-                and self.state.get("update_auto_tried") != info["latest"])
+        if not info["available"]:
+            return None                       # nothing new: looked again in the next 5 minutes
+        self.state.update(lambda d: d.__setitem__("update_auto_tried", {"version": info["latest"], "at": now}))
+        try:
+            self.start("system")
+            return "started"
+        except Exception as e:   # noqa: BLE001 - shown in Activity; tried again the next night
+            self.state.log_activity("system", f"Automatic update to {info['latest']} could not start: {e}",
+                                    "error", "updates")
+            return "failed"
 
     def background_loop(self, stop: threading.Event) -> None:
         stop.wait(60)
@@ -277,11 +301,8 @@ class Updater:
                 except Exception:
                     pass
             try:
-                if self._auto_due():
-                    latest = self.info()["latest"]
-                    self.state.update(lambda d: d.__setitem__("update_auto_tried", latest))
-                    self.start("system")
-            except Exception:   # noqa: BLE001 - logged by the updater, retried with the next version
+                self.auto_step()
+            except Exception:   # noqa: BLE001 - never stops the loop
                 pass
             stop.wait(300)
 
