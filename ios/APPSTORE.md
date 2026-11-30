@@ -48,6 +48,8 @@ Add four secrets on GitHub: <https://github.com/claudeailab/Talon/settings/secre
 
 ## 4. Upload a build (each time)
 
+Every change to the app (ios/) is uploaded by itself after Apple's validation passes. To upload by hand:
+
 <https://github.com/claudeailab/Talon/actions/workflows/ci.yml> → **Run workflow** → tick
 **Upload the iPhone app to App Store Connect** → **Run workflow**. About 10 minutes.
 The build appears in App Store Connect → **TestFlight** 5–30 minutes later (first time:

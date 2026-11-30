@@ -1,3 +1,6 @@
+## 1.0.222
+- iPhone app changes are uploaded to TestFlight automatically
+
 ## 1.0.221
 - App Store upload builds with Xcode 27 (iOS 27 SDK)
 
