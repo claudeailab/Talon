@@ -6,12 +6,16 @@ import UIKit
 struct PhotoBackupView: View {
     @EnvironmentObject private var backup: PhotoBackup
     @EnvironmentObject private var session: Session
+    @EnvironmentObject private var pro: Pro
     @Environment(\.dav) private var dav
     @State private var choosing = false
     @State private var allowed = PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading
 
     var body: some View {
         Form {
+            if !pro.active {
+                paywall
+            } else {
             Section {
                 status
             }
@@ -48,8 +52,19 @@ struct PhotoBackupView: View {
             } footer: {
                 Text("Keep the app open while it backs up.")
             }
+            if !Pro.free {
+                Section {
+                    Link(destination: Pro.manage) { Label("Manage subscription", systemImage: "creditcard") }
+                }
+            }
+            }
         }
         .navigationTitle("Photo backup")
+        .alert("Talon Pro", isPresented: Binding(get: { pro.error != nil }, set: { if !$0 { pro.error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(pro.error ?? "")
+        }
         .sheet(isPresented: $choosing) {
             NavigationStack {
                 FolderPicker(path: [], title: "Choose a folder") { picked in
@@ -141,6 +156,42 @@ struct PhotoBackupView: View {
     private func centered(_ text: String) -> some View {
         HStack { Spacer(); Text(text).bold(); Spacer() }
     }
+
+    // MARK: Talon Pro
+
+    /// What Talon Pro is, its price and length, Subscribe, Restore, and the terms (App Store rules).
+    @ViewBuilder
+    private var paywall: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Talon Pro", systemImage: "star.circle.fill")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.tint)
+                Text("Back up your photos and videos to your NAS, sorted by year and month, also automatically in the background.")
+                Text(pro.product.map { "\($0.displayPrice) per month. Renews every month until you cancel." } ?? "Monthly subscription. Renews every month until you cancel.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+        } footer: {
+            Text("Browsing your files stays free.")
+        }
+        Section {
+            Button { Task { await pro.subscribe() } } label: {
+                centered(pro.product.map { "Subscribe for \($0.displayPrice) a month" } ?? "Subscribe")
+            }
+            .disabled(pro.busy)
+            Button { Task { await pro.restore() } } label: { centered("Restore purchases") }
+                .disabled(pro.busy)
+        } footer: {
+            Text("Payment is charged to your Apple ID. The subscription renews automatically unless you cancel it at least 24 hours before the end of the month, in Settings → your name → Subscriptions.")
+        }
+        Section {
+            Link("Terms of Use", destination: Pro.terms)
+            Link("Privacy Policy", destination: Pro.privacy)
+        }
+    }
+
 }
 
 /// Folders only, with "Use this folder"; the top level lists the shared folders.

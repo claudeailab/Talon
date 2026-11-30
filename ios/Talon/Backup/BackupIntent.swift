@@ -11,6 +11,9 @@ struct BackupPhotosIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let backup = PhotoBackup.shared
+        if !Pro.shared.active {
+            return .result(dialog: "Photo backup needs Talon Pro. Open Talon → Photos to subscribe.")
+        }
         if backup.folder.isEmpty {
             return .result(dialog: "Choose a backup folder in Talon first (Photos → Folder).")
         }

@@ -10,6 +10,7 @@ struct TalonApp: App {
             RootView()
                 .environmentObject(session)
                 .environmentObject(PhotoBackup.shared)
+                .environmentObject(Pro.shared)
         }
     }
 }

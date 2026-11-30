@@ -116,7 +116,7 @@ final class PhotoBackup: ObservableObject {
     // MARK: running
 
     func start(_ client: DavClient) {
-        guard !running, !folder.isEmpty else { return }
+        guard !running, !folder.isEmpty, Pro.shared.active else { return }
         task = Task { await run(client) }
     }
 
@@ -185,7 +185,7 @@ final class PhotoBackup: ObservableObject {
     /// closed. Called by iOS in the background (at night, while charging) and by the
     /// Shortcuts action "Back up photos"; stops at the deadline. Returns how many were queued.
     func queueNewPhotos(until deadline: Date, force: Bool = false) async -> Int {
-        guard force || automatic, !folder.isEmpty, !running,
+        guard force || automatic, !folder.isEmpty, !running, Pro.shared.active,
               PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading,
               let client = SavedAccount.client() else { return 0 }
         account = client.account

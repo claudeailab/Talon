@@ -19,6 +19,8 @@ when you connect for the first time.
 
 ## App Store
 
+In the App Store version, photo backup needs **Talon Pro** (0.99 USD a month); browsing is free. The sideloaded build below has it unlocked.
+
 To publish it on the App Store (built, signed and uploaded by GitHub, no Mac needed), follow [APPSTORE.md](APPSTORE.md).
 
 ## Install it from Windows (sideloading)

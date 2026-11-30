@@ -222,7 +222,8 @@ jobs:
           set -o pipefail
           xcodebuild build -project Talon.xcodeproj -scheme Talon -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 40
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) SIDELOAD' | tail -n 40   # no App Store: Talon Pro unlocked
           rm -rf Payload && mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Talon.app Payload/
           zip -qry Talon.ipa Payload

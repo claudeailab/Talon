@@ -1,3 +1,6 @@
+## 1.0.218
+- iPhone app: Talon Pro subscription for photo backup (App Store version)
+
 ## 1.0.217
 - Privacy policy page on the website
 - The iPhone app can be uploaded to the App Store from GitHub

@@ -61,7 +61,7 @@ no sideloading.
 
 App Store Connect → your app → **iOS App 1.0**:
 
-**Subtitle** (30 characters): `Your files and photo backup`
+**Subtitle** (30 characters): `Your home NAS, from anywhere`
 
 **Promotional text**: `Browse your Talon NAS from anywhere and back up your camera roll automatically.`
 
@@ -81,6 +81,11 @@ Talon is the companion app for Talon, the free, open-source NAS software for Ras
 
 Your files go straight between your iPhone and your own NAS over HTTPS. No account with us, no cloud, no tracking.
 
+Browsing your files is free. Photo backup needs Talon Pro, a monthly subscription that renews automatically until you cancel it in your Apple ID settings.
+
+Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacy Policy: https://claudeailab.github.io/Talon/privacy.html
+
 Requires a computer running Talon with WebDAV turned on (Services → WebDAV). Get Talon free at https://claudeailab.github.io/Talon/
 ```
 
@@ -99,6 +104,10 @@ own NAS.
 **Screenshots**: iPhone 6.9" (1320 × 2868) or 6.5" (1284 × 2778), 3 to 10 of them. Take
 screenshots on your iPhone (Files, a folder with picture previews, Photos backup,
 Recently deleted) and send them to Claude: they will be resized to the size Apple wants.
+
+## Subscription (Talon Pro)
+
+Group **Talon Pro**, subscription **Talon Pro Monthly**, product ID `io.github.claudeailab.talon.pro.monthly`, 1 month, 0.99 USD. It unlocks photo backup in the app (Photos tab). Its **Review Information** needs a screenshot of the Talon Pro screen (Photos tab of a TestFlight build). Submit it together with the first app version. The sideloaded build has Talon Pro unlocked (no App Store there).
 
 ## 6. Review access (important)
 
