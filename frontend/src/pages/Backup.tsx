@@ -57,7 +57,7 @@ function RenameDisk({ t, onClose }: { t: Task; onClose: () => void }) {
   const problem = labelProblem(name, t.disk?.fstype ?? "");
   const save = useAction(() => api.put(`/backup/disks/${t.disk_uuid}`, { name: name.trim() }), {
     invalidate: ["backup", "dashboard"],
-    success: "Disk renamed",
+    success: `Disk renamed to ${name.trim()}`,
     onSuccess: onClose,
   });
   return (
@@ -156,12 +156,23 @@ function TaskCard({ t, onEdit, backupDir }: { t: Task; onEdit: () => void; backu
           badge={t.connected ? <Badge tone="green" dot>Connected</Badge> : <Badge dot>Not connected</Badge>}
           note={whenText(t)}
         >
-          <span>
-            {/* the disk's name only when the backup's name does not already say it */}
-            {[t.disk?.media, t.name.toLowerCase().includes(t.disk_name.toLowerCase()) ? null : t.disk_name, t.disk_size ? bytes(t.disk_size) : null]
-              .filter(Boolean)
-              .join(" · ")}
+          {/* the disk, by its name (rename it with the pencil), then what it is */}
+          <span className="inline-flex items-center gap-1">
+            <span>Disk</span>
+            <span className="font-medium text-zinc-700 dark:text-zinc-300">{t.disk?.name ?? t.disk_name}</span>
+            {t.connected && (
+              <button
+                type="button"
+                title="Rename disk"
+                aria-label="Rename disk"
+                onClick={() => setRename(true)}
+                className="rounded p-0.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+              >
+                <PenLine className="size-3.5" />
+              </button>
+            )}
           </span>
+          <span className="basis-full">{[t.disk?.media, t.disk_size ? bytes(t.disk_size) : null].filter(Boolean).join(" · ")}</span>
         </ItemTitle>
 
         <div className="min-w-0 space-y-3">

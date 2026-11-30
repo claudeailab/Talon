@@ -1,3 +1,6 @@
+## 1.0.215
+- Backups always show the disk's name, with a pencil to rename it
+
 ## 1.0.214
 - Automatic Talon updates check for the newest version at install time
 - A failed automatic update is reported and retried the next night
