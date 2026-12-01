@@ -22,6 +22,9 @@ final class PhotoBackup: ObservableObject {
     @Published var folder: [String] = UserDefaults.standard.stringArray(forKey: "backup.folder") ?? [] {
         didSet { UserDefaults.standard.set(folder, forKey: "backup.folder"); Task { await refreshCounts() } }
     }
+    @Published var pictures: Bool = UserDefaults.standard.object(forKey: "backup.pictures") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(pictures, forKey: "backup.pictures"); Task { await refreshCounts() } }
+    }
     @Published var videos: Bool = UserDefaults.standard.object(forKey: "backup.videos") as? Bool ?? true {
         didSet { UserDefaults.standard.set(videos, forKey: "backup.videos"); Task { await refreshCounts() } }
     }
@@ -72,8 +75,10 @@ final class PhotoBackup: ObservableObject {
     private func assets() -> [PHAsset] {
         let opts = PHFetchOptions()
         opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
-        if !videos { opts.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue) }
-        else { opts.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue) }
+        // the kinds chosen under Settings (Backup Pictures, Backup Videos)
+        let kinds = (pictures ? [PHAssetMediaType.image] : []) + (videos ? [PHAssetMediaType.video] : [])
+        if kinds.isEmpty { return [] }
+        opts.predicate = NSPredicate(format: "mediaType IN %@", kinds.map { NSNumber(value: $0.rawValue) })
         let r = PHAsset.fetchAssets(with: opts)
         var out: [PHAsset] = []
         out.reserveCapacity(r.count)

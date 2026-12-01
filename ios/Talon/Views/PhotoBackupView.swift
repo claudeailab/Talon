@@ -29,13 +29,15 @@ struct PhotoBackupView: View {
                     }
                 }
                 .disabled(backup.running)
-                Toggle(isOn: $backup.videos) { Label("Videos too", systemImage: "film") }
+                Toggle(isOn: $backup.pictures) { Label("Backup Pictures", systemImage: "photo") }
                     .disabled(backup.running)
-                Toggle(isOn: $backup.automatic) { Label("Back up automatically", systemImage: "arrow.clockwise") }
+                Toggle(isOn: $backup.videos) { Label("Backup Videos", systemImage: "film") }
+                    .disabled(backup.running)
+                Toggle(isOn: $backup.automatic) { Label("Backup Automatically", systemImage: "arrow.clockwise") }
             } header: {
                 Text("Settings")
             } footer: {
-                Text("Sorted by year and month. Automatic: when the app opens, and while the iPhone charges.")
+                Text(backup.automatic ? "New photos & videos are backed up when you open Talon, and in the background when iOS allows it." : "Sorted by year and month.")
             }
             Section {
                 if backup.running {
@@ -47,7 +49,7 @@ struct PhotoBackupView: View {
                             if let dav, allowed { backup.start(dav) }
                         }
                     } label: { centered("Back up now") }
-                    .disabled(backup.folder.isEmpty)
+                    .disabled(backup.folder.isEmpty || (!backup.pictures && !backup.videos))
                 }
             } footer: {
                 Text("Keep the app open while it backs up.")
