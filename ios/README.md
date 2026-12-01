@@ -62,18 +62,15 @@ queues the new photos and iOS uploads them in the background.
 
 iOS decides when background work runs: not in Low Power Mode, not after the app was
 swiped away in the app switcher (open it once again), and only with Background App
-Refresh on for Talon. A service token (see below) keeps Cloudflare from interrupting it.
+Refresh on for Talon. A sign-in page in front of the NAS can pause it (see below).
 
-## Behind Cloudflare
+## Behind a sign-in page
 
-- **Cloudflare Tunnel without Access:** enter the public address, e.g.
-  `https://nas.example.com`. Cloudflare's certificate is trusted automatically.
-- **With Cloudflare Access** (a sign-in page before Talon), either:
-  - **Sign in with Cloudflare:** the app opens Cloudflare's sign-in page (email code,
-    Microsoft, …) when it is needed and keeps the sign-in until it expires (the
-    session duration of the Access application). It asks again after that.
-  - **Service token** (best for photo backups): in Cloudflare Zero Trust, **Access →
-    Service Auth → Create service token**. On the Access application of your NAS add a
-    policy with action **Service Auth** that includes the token. In the app, paste the Client ID and secret under **Settings → Use a service token instead**.
-- Cloudflare's free plan accepts at most **100 MB per upload**, so very large videos
+- **A tunnel without a sign-in** (e.g. Cloudflare Tunnel): enter the public address, e.g.
+  `https://nas.example.com`. Its certificate is trusted automatically.
+- **A sign-in page in front of Talon** (Cloudflare Access, Authentik, Authelia…): the app
+  shows that page when it is needed and keeps the sign-in until your provider ends it.
+  Automatic backups pause when it ends, until you open the app and sign in again; to avoid
+  this, lengthen the session time with your provider. Nothing in the app is tied to one provider.
+- Some services accept at most **100 MB per upload** (e.g. Cloudflare's free plan), so very large videos
   only back up at home, over the NAS's own address.

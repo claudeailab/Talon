@@ -32,16 +32,16 @@ struct Deleted: Decodable, Hashable {
 enum DavError: LocalizedError {
     /// the NAS uses its own certificate; the user can trust it after checking the fingerprint
     case untrusted(fingerprint: String)
-    /// the NAS is behind Cloudflare Access, which wants a sign-in or a service token
-    case cloudflare(denied: Bool)
+    /// the NAS is behind a sign-in page that wants a sign-in, or refused the connection
+    case signIn(denied: Bool)
     case http(Int, String)
     case unreachable(String)
 
     var errorDescription: String? {
         switch self {
         case .untrusted: return "This NAS uses its own certificate."
-        case .cloudflare(denied: true): return "Cloudflare Access refused the connection. Check the service token, or that your account is allowed in the Access policy."
-        case .cloudflare: return "This NAS is behind Cloudflare Access. Sign in with Cloudflare, or add a service token under Settings."
+        case .signIn(denied: true): return "The sign-in service in front of your NAS refused the connection. Check that your account is allowed there."
+        case .signIn: return "Your NAS is behind a sign-in page. Sign in to continue."
         case let .http(code, text):
             switch code {
             case 401: return "Wrong user name or password."
@@ -49,7 +49,7 @@ enum DavError: LocalizedError {
             case 404 where text.contains("WebDAV"): return text
             case 404: return "Not found. Is this the address of your Talon NAS?"
             case 409: return "The folder does not exist."
-            case 413: return "This file is too large to send through Cloudflare (at most 100 MB per file on its free plan). Send it at home, over the NAS's own address."
+            case 413: return "This file is too large for the service in front of your NAS (often at most 100 MB per file). Send it at home, over the NAS's own address."
             case 429: return text
             default: return text.isEmpty ? "The NAS answered with error \(code)." : text
             }
@@ -63,9 +63,9 @@ enum DavError: LocalizedError {
 /// fingerprint matches the one the user trusted.
 final class DavClient: NSObject, URLSessionTaskDelegate {
     let account: Account
-    let access: CloudflareAccess
-    /// called when Cloudflare Access wants a sign-in
-    var onCloudflareSignIn: (() -> Void)?
+    let access: GatePass
+    /// called when the sign-in page in front of the NAS wants a sign-in
+    var onSignInNeeded: (() -> Void)?
     private let auth: String
     private var session: URLSession!
     private let lock = NSLock()
@@ -73,7 +73,7 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
     /// Settings → Date format on the NAS ("dd-mm-yyyy", "yyyy-mm-dd", …), from its answers
     private(set) var dateFormat = "dd-mm-yyyy"
 
-    init(account: Account, password: String, access: CloudflareAccess = CloudflareAccess()) {
+    init(account: Account, password: String, access: GatePass = GatePass()) {
         self.account = account
         self.access = access
         auth = "Basic " + Data("\(account.user):\(password)".utf8).base64EncodedString()
@@ -98,11 +98,7 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         var r = URLRequest(url: url(path, dir: dir))
         r.httpMethod = method
         r.setValue(auth, forHTTPHeaderField: "Authorization")
-        if access.hasToken {
-            r.setValue(access.clientId, forHTTPHeaderField: "CF-Access-Client-Id")
-            r.setValue(access.clientSecret, forHTTPHeaderField: "CF-Access-Client-Secret")
-        }
-        if !access.cookie.isEmpty { r.setValue("CF_Authorization=\(access.cookie)", forHTTPHeaderField: "Cookie") }
+        if !access.cookie.isEmpty { r.setValue(access.cookie, forHTTPHeaderField: "Cookie") }
         return r
     }
 
@@ -137,14 +133,14 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
     }
 
     private func ok(_ data: Data, _ r: HTTPURLResponse, _ allowed: Set<Int> = []) throws {
-        // Cloudflare Access sends the browser to its sign-in page; it is not followed (see below)
-        if (300..<400).contains(r.statusCode), Self.isAccessLogin(r.value(forHTTPHeaderField: "Location")) {
-            onCloudflareSignIn?()
-            throw DavError.cloudflare(denied: false)
+        // a sign-in page in front of the NAS sends the app there; it is not followed (see below)
+        if (300..<400).contains(r.statusCode), isSignInPage(r.value(forHTTPHeaderField: "Location")) {
+            onSignInNeeded?()
+            throw DavError.signIn(denied: false)
         }
-        // refused by Cloudflare itself (not by Talon: Talon's WebDAV answers carry a DAV header)
-        if r.statusCode == 403, r.value(forHTTPHeaderField: "DAV") == nil, r.value(forHTTPHeaderField: "cf-ray") != nil {
-            throw DavError.cloudflare(denied: true)
+        // refused by that service, not by Talon (Talon's WebDAV answers always carry a DAV header)
+        if r.statusCode == 403, r.value(forHTTPHeaderField: "DAV") == nil {
+            throw DavError.signIn(denied: true)
         }
         if (200..<300).contains(r.statusCode) || allowed.contains(r.statusCode) { return }
         let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -304,22 +300,24 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         return resp.expectedContentLength >= 0 ? resp.expectedContentLength : 0
     }
 
-    // MARK: Cloudflare Access
+    // MARK: a sign-in page in front of the NAS
 
-    static func isAccessLogin(_ location: String?) -> Bool {
-        guard let l = location?.lowercased() else { return false }
-        return l.contains("cloudflareaccess.com") || l.contains("/cdn-cgi/access/")
+    /// A redirect away from Talon's WebDAV: another address, or a path outside /dav (Talon
+    /// itself only redirects within /dav, e.g. http → https).
+    func isSignInPage(_ location: String?) -> Bool {
+        guard let location, let u = URL(string: location, relativeTo: account.server) else { return false }
+        return u.host?.lowercased() != account.server.host?.lowercased() || !u.path.hasPrefix("/dav")
     }
 
-    /// Redirects to Cloudflare Access's sign-in page are not followed: the app signs in
-    /// with its own screen. Other redirects (e.g. http → https) are.
+    /// Redirects to a sign-in page are not followed: the app signs in with its own screen.
+    /// Other redirects (e.g. http → https) are.
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        if Self.isAccessLogin(request.url?.absoluteString) { completionHandler(nil); return }
+        if isSignInPage(request.url?.absoluteString) { completionHandler(nil); return }
         // keep the sign-in headers on the new address of the same NAS
         var r = request
         if request.url?.host == account.server.host, let original = task.originalRequest {
-            for h in ["Authorization", "CF-Access-Client-Id", "CF-Access-Client-Secret", "Cookie"] {
+            for h in ["Authorization", "Cookie"] {
                 if let v = original.value(forHTTPHeaderField: h) { r.setValue(v, forHTTPHeaderField: h) }
             }
         }

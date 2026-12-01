@@ -31,9 +31,9 @@ struct RootView: View {
                     .tabItem { Label("Settings", systemImage: "gearshape") }
             }
             .environment(\.dav, client)
-            .sheet(isPresented: $session.cloudflarePrompt) {
+            .sheet(isPresented: $session.signInPrompt) {
                 if let url = session.account?.server {
-                    CloudflareSignIn(server: url) { cookie, expires in
+                    GateSignIn(server: url) { cookie, expires in
                         var a = session.access
                         a.cookie = cookie
                         a.cookieExpires = expires

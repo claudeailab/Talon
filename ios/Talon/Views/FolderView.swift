@@ -29,6 +29,7 @@ struct FolderView: View {
     @State private var undo: (name: String, ref: Deleted.Ref)?
     /// how many items are in Recently deleted (the bin button's badge, on the first screen)
     @State private var binCount = 0
+    @State private var help = false
 
     private var showsBin: Bool { path.isEmpty || isRoot }
 
@@ -81,6 +82,10 @@ struct FolderView: View {
         .task { if items == nil { await load() } }
         .toolbar {
             if showsBin {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { help = true } label: { Image(systemName: "questionmark.circle") }
+                        .accessibilityLabel("Help")
+                }
                 ToolbarItem(placement: .navigationBarTrailing) { binButton }
             }
             if inShare {
@@ -88,6 +93,7 @@ struct FolderView: View {
             }
         }
         .onAppear { if showsBin { Task { await countBin() } } }
+        .sheet(isPresented: $help) { HelpView() }
         .safeAreaInset(edge: .bottom) { VStack(spacing: 0) { undoBar; progressBar } }
         .task(id: undo?.ref) {
             guard undo != nil else { return }

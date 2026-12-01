@@ -554,7 +554,7 @@ export const GUIDE: Topic[] = [
             ],
           },
           { tip: "With **Back up automatically** on, new photos are also sent without opening the app: iOS wakes Talon in the background now and then (usually at night while charging) and uploads them by itself. For a fixed moment, add a Shortcuts automation, for example **Charger is connected → Back up photos (Talon)**. iOS skips background work in Low Power Mode and after the app was swiped away in the app switcher." },
-          { p: "**Behind Cloudflare**: with a Cloudflare Tunnel, enter its public address. When Cloudflare Access asks for a sign-in first, the app opens Cloudflare's sign-in page itself and keeps the sign-in until it expires. For photo backups a **service token** is better: create one in Cloudflare Zero Trust under **Access → Service Auth**, add a **Service Auth** policy with it to the Access application of the NAS, and enter its Client ID and secret in the app under **Settings → Use a service token instead**. Cloudflare's free plan takes at most 100 MB per upload, so very large videos only back up at home." },
+          { p: "**Behind a sign-in page** (Cloudflare Access, Authentik, Authelia…): the app shows that page when it is needed and keeps the sign-in until your provider ends it. Automatic backups pause when it ends, until you open the app and sign in again; to avoid this, lengthen the session time with your provider. Some services take at most 100 MB per upload (e.g. Cloudflare's free plan), so very large videos only back up at home. The **?** at the top of Files opens the app's Help." },
         ],
       },
     ],

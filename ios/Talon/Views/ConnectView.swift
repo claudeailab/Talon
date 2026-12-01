@@ -9,8 +9,8 @@ struct ConnectView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var trust: (account: Account, fingerprint: String)?
-    @State private var access = CloudflareAccess()
-    @State private var cloudflare: URL?
+    @State private var access = GatePass()
+    @State private var gate: URL?
 
     private var ready: Bool { Account.normalize(server) != nil && !user.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty }
 
@@ -32,7 +32,7 @@ struct ConnectView: View {
             } header: {
                 Text("NAS address")
             } footer: {
-                Text("The address you open Talon with in a browser. Behind Cloudflare Access, the app shows Cloudflare's sign-in when it is needed.")
+                Text("The address you open Talon with in a browser. If a sign-in page comes first, the app shows it when it is needed.")
             }
             Section {
                 TextField("User name", text: $user)
@@ -60,8 +60,8 @@ struct ConnectView: View {
             }
         }
         .navigationTitle("Connect")
-        .sheet(item: $cloudflare) { url in
-            CloudflareSignIn(server: url) { cookie, expires in
+        .sheet(item: $gate) { url in
+            GateSignIn(server: url) { cookie, expires in
                 access.cookie = cookie
                 access.cookieExpires = expires
                 Task { await connect(pin: nil) }
@@ -90,8 +90,8 @@ struct ConnectView: View {
             session.signIn(account, password: password, access: access)
         } catch DavError.untrusted(let fp) {
             trust = (account, fp)
-        } catch DavError.cloudflare(denied: false) where !access.hasToken {
-            cloudflare = url                                  // Cloudflare's sign-in, then connect again
+        } catch DavError.signIn(denied: false) {
+            gate = url                                        // the sign-in page, then connect again
         } catch {
             self.error = error.localizedDescription
         }

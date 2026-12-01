@@ -1,3 +1,6 @@
+## 1.0.224
+- iPhone app: works behind any sign-in page, not only Cloudflare; Help screen
+
 ## 1.0.223
 - App Store upload signs once with Apple's cloud certificate
 

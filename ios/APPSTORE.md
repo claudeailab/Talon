@@ -79,7 +79,7 @@ Talon is the companion app for Talon, the free, open-source NAS software for Ras
 • Back up your camera roll to a folder on your NAS, sorted by year and month, with the original files and dates
 • Automatic backup in the background
 • Recently deleted: restore files you deleted, for 30 days
-• Works at home and away, also through Cloudflare Tunnel and Cloudflare Access
+• Works at home and away, also behind tunnels and sign-in pages
 
 Your files go straight between your iPhone and your own NAS over HTTPS. No account with us, no cloud, no tracking.
 

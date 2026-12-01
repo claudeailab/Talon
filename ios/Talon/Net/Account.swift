@@ -25,27 +25,31 @@ struct Account: Codable, Equatable {
     }
 }
 
-/// Getting through Cloudflare Access, when the NAS is behind it: a service token
-/// (Client ID and secret, sent with every request) and/or the sign-in cookie Cloudflare
-/// gives after "Sign in with Cloudflare". Kept in the Keychain.
-struct CloudflareAccess: Codable, Equatable {
-    var clientId = ""
-    var clientSecret = ""
+/// Getting through a sign-in page in front of the NAS (any identity-aware proxy): the
+/// cookies its sign-in gave for the NAS's address, sent with every request until the
+/// provider ends the session. Kept in the Keychain.
+struct GatePass: Codable, Equatable {
+    /// a Cookie header: "name=value; name2=value2"
     var cookie = ""
     var cookieExpires: Date?
 
-    var hasToken: Bool { !clientId.isEmpty && !clientSecret.isEmpty }
-    var hasCookie: Bool { !cookie.isEmpty && (cookieExpires.map { $0 > Date() } ?? true) }
-    var isEmpty: Bool { !hasToken && cookie.isEmpty }
+    var isEmpty: Bool { cookie.isEmpty }
 
-    static func load() -> CloudflareAccess {
-        guard let s = Keychain.get("cloudflare"), let a = try? JSONDecoder().decode(CloudflareAccess.self, from: Data(s.utf8)) else { return CloudflareAccess() }
-        return a
+    static func load() -> GatePass {
+        if let s = Keychain.get("gate"), let p = try? JSONDecoder().decode(GatePass.self, from: Data(s.utf8)) { return p }
+        // kept by earlier versions under another name, as the value of one cookie
+        if let s = Keychain.get("cloudflare"), var p = try? JSONDecoder().decode(GatePass.self, from: Data(s.utf8)) {
+            if !p.cookie.isEmpty, !p.cookie.contains("=") { p.cookie = "CF_Authorization=" + p.cookie }
+            Keychain.delete("cloudflare")
+            p.save()
+            return p
+        }
+        return GatePass()
     }
 
     func save() {
-        if isEmpty { Keychain.delete("cloudflare"); return }
-        if let d = try? JSONEncoder().encode(self), let s = String(data: d, encoding: .utf8) { Keychain.set(s, for: "cloudflare") }
+        if isEmpty { Keychain.delete("gate"); return }
+        if let d = try? JSONEncoder().encode(self), let s = String(data: d, encoding: .utf8) { Keychain.set(s, for: "gate") }
     }
 }
 
@@ -92,9 +96,9 @@ enum Keychain {
 final class Session: ObservableObject {
     @Published private(set) var account: Account?
     @Published private(set) var client: DavClient?
-    @Published private(set) var access = CloudflareAccess.load()
-    /// Cloudflare Access asked for a sign-in (none yet, or it expired): shows "Sign in with Cloudflare"
-    @Published var cloudflarePrompt = false
+    @Published private(set) var access = GatePass.load()
+    /// the sign-in page in front of the NAS asked for a sign-in (none yet, or it expired)
+    @Published var signInPrompt = false
 
     init() {
         if let data = UserDefaults.standard.data(forKey: "account"),
@@ -107,16 +111,13 @@ final class Session: ObservableObject {
 
     private func makeClient(_ a: Account, _ password: String) -> DavClient {
         let c = DavClient(account: a, password: password, access: access)
-        c.onCloudflareSignIn = { [weak self] in
-            Task { @MainActor in
-                guard let self, !self.access.hasToken else { return }
-                self.cloudflarePrompt = true
-            }
+        c.onSignInNeeded = { [weak self] in
+            Task { @MainActor in self?.signInPrompt = true }
         }
         return c
     }
 
-    func signIn(_ a: Account, password: String, access: CloudflareAccess) {
+    func signIn(_ a: Account, password: String, access: GatePass) {
         if let data = try? JSONEncoder().encode(a) { UserDefaults.standard.set(data, forKey: "account") }
         Keychain.set(password, for: "password")
         self.access = access
@@ -125,8 +126,8 @@ final class Session: ObservableObject {
         account = a
     }
 
-    /// New Cloudflare Access settings (a sign-in, a service token): the connection uses them at once.
-    func setAccess(_ access: CloudflareAccess) {
+    /// A new sign-in through the page in front of the NAS: the connection uses it at once.
+    func setAccess(_ access: GatePass) {
         self.access = access
         access.save()
         if let a = account, let pw = Keychain.get("password") { client = makeClient(a, pw) }
@@ -135,7 +136,7 @@ final class Session: ObservableObject {
     func signOut() {
         UserDefaults.standard.removeObject(forKey: "account")
         Keychain.delete("password")
-        access = CloudflareAccess()
+        access = GatePass()
         access.save()
         client = nil
         account = nil
@@ -152,6 +153,6 @@ enum SavedAccount {
 
     static func client() -> DavClient? {
         guard let a = load(), let pw = Keychain.get("password") else { return nil }
-        return DavClient(account: a, password: pw, access: CloudflareAccess.load())
+        return DavClient(account: a, password: pw, access: GatePass.load())
     }
 }
