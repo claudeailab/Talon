@@ -324,7 +324,7 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         // keep the sign-in headers on the new address of the same NAS
         var r = request
         if request.url?.host == account.server.host, let original = task.originalRequest {
-            for h in ["Authorization", "Cookie"] + extraHeaders.map { $0.0 } {
+            for h in ["Authorization", "Cookie"] + extraHeaders.map({ $0.0 }) {
                 if let v = original.value(forHTTPHeaderField: h) { r.setValue(v, forHTTPHeaderField: h) }
             }
         }
