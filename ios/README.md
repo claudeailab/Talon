@@ -71,6 +71,8 @@ Refresh on for Talon. A sign-in page in front of the NAS can pause it (see below
 - **A sign-in page in front of Talon** (Cloudflare Access, Authentik, Authelia…): the app
   shows that page when it is needed and keeps the sign-in until your provider ends it.
   Automatic backups pause when it ends, until you open the app and sign in again; to avoid
-  this, lengthen the session time with your provider. Nothing in the app is tied to one provider.
+  this, lengthen the session time with your provider, or add an app token from your provider
+  under **Settings → Advanced → Sign-in tokens** (one per provider, with the headers it names).
+  Nothing in the app is tied to one provider.
 - Some services accept at most **100 MB per upload** (e.g. Cloudflare's free plan), so very large videos
   only back up at home, over the NAS's own address.

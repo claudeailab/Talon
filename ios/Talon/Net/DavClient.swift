@@ -73,9 +73,15 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
     /// Settings → Date format on the NAS ("dd-mm-yyyy", "yyyy-mm-dd", …), from its answers
     private(set) var dateFormat = "dd-mm-yyyy"
 
+    /// app tokens (Settings → Advanced): extra headers sent with every request
+    private let extraHeaders: [(String, String)]
+
     init(account: Account, password: String, access: GatePass = GatePass()) {
         self.account = account
         self.access = access
+        extraHeaders = SignInToken.load().flatMap(\.headers)
+            .filter { SignInToken.problem($0) == nil }
+            .map { ($0.name.trimmingCharacters(in: .whitespaces), $0.value) }
         auth = "Basic " + Data("\(account.user):\(password)".utf8).base64EncodedString()
         super.init()
         let cfg = URLSessionConfiguration.default
@@ -99,6 +105,7 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         r.httpMethod = method
         r.setValue(auth, forHTTPHeaderField: "Authorization")
         if !access.cookie.isEmpty { r.setValue(access.cookie, forHTTPHeaderField: "Cookie") }
+        for (n, v) in extraHeaders { r.setValue(v, forHTTPHeaderField: n) }
         return r
     }
 
@@ -317,7 +324,7 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         // keep the sign-in headers on the new address of the same NAS
         var r = request
         if request.url?.host == account.server.host, let original = task.originalRequest {
-            for h in ["Authorization", "Cookie"] {
+            for h in ["Authorization", "Cookie"] + extraHeaders.map { $0.0 } {
                 if let v = original.value(forHTTPHeaderField: h) { r.setValue(v, forHTTPHeaderField: h) }
             }
         }

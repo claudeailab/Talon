@@ -15,7 +15,7 @@ struct HelpView: View {
             Topic(title: "Backup automatically",
                   text: "New photos & videos are backed up when you open Talon, and in the background when iOS allows it, usually at night while the iPhone charges. iOS decides when; it skips Low Power Mode and apps swiped away in the app switcher. Needs Talon Pro."),
             Topic(title: "NAS behind sign-in",
-                  text: "If your NAS is behind a sign-in page (Cloudflare Access, Authentik, Authelia…), automatic backups pause when that sign-in expires, until you open Talon and sign in again. To avoid this, lengthen the session time with your provider."),
+                  text: "If your NAS is behind a sign-in page (Cloudflare Access, Authentik, Authelia…), automatic backups pause when that sign-in expires, until you open Talon and sign in again. To avoid this, lengthen the session time with your provider, or add an app token from your provider under Settings → Advanced."),
             Topic(title: "Shortcuts automation",
                   text: "Talon adds a Back up photos action to the Shortcuts app. To back up every time the iPhone charges, in Shortcuts tap Automation → + → Charger → Is Connected → Back up photos → Run Immediately. Needs Talon Pro."),
         ]),

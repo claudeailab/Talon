@@ -21,6 +21,13 @@ struct SettingsView: View {
                 Section {
                     Link(destination: a.server) { Label("Open Talon in Safari", systemImage: "safari") }
                 }
+                Section {
+                    NavigationLink {
+                        AdvancedView()
+                    } label: {
+                        LabeledContent("Advanced", value: session.tokens.isEmpty ? "" : session.tokens.count == 1 ? "1 token" : "\(session.tokens.count) tokens")
+                    }
+                }
             }
             Section {
                 Button("Sign out", role: .destructive) { confirm = true }

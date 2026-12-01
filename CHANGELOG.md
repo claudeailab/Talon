@@ -1,3 +1,6 @@
+## 1.0.225
+- iPhone app: sign-in tokens for any provider under Settings → Advanced
+
 ## 1.0.224
 - iPhone app: works behind any sign-in page, not only Cloudflare; Help screen
 

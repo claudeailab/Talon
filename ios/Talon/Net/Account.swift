@@ -53,6 +53,40 @@ struct GatePass: Codable, Equatable {
     }
 }
 
+/// An app token from the service in front of the NAS (one per provider, named by the user):
+/// the headers it says to send. Sent with every request; kept in the Keychain.
+struct SignInToken: Codable, Equatable, Identifiable {
+    struct Header: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var name = ""
+        var value = ""
+    }
+    var id = UUID()
+    var name = ""
+    var headers: [Header] = [Header()]
+
+    /// headers Talon sends itself: the password (Authorization) and the sign-in page's cookies
+    static let reserved: Set<String> = ["authorization", "cookie", "host", "content-length", "content-type"]
+
+    static func problem(_ h: Header) -> String? {
+        let n = h.name.trimmingCharacters(in: .whitespaces)
+        if n.isEmpty || h.value.isEmpty { return "Enter the name and the value of each header." }
+        if reserved.contains(n.lowercased()) { return "Talon sets \(n) itself. Use the header your provider names for tokens." }
+        if n.range(of: "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$", options: .regularExpression) == nil { return "\(n) is not a valid header name." }
+        return nil
+    }
+
+    static func load() -> [SignInToken] {
+        guard let s = Keychain.get("tokens"), let t = try? JSONDecoder().decode([SignInToken].self, from: Data(s.utf8)) else { return [] }
+        return t
+    }
+
+    static func save(_ tokens: [SignInToken]) {
+        if tokens.isEmpty { Keychain.delete("tokens"); return }
+        if let d = try? JSONEncoder().encode(tokens), let s = String(data: d, encoding: .utf8) { Keychain.set(s, for: "tokens") }
+    }
+}
+
 enum Keychain {
     private static let service = "io.github.claudeailab.talon"
 
@@ -99,6 +133,8 @@ final class Session: ObservableObject {
     @Published private(set) var access = GatePass.load()
     /// the sign-in page in front of the NAS asked for a sign-in (none yet, or it expired)
     @Published var signInPrompt = false
+    /// app tokens for the sign-in page in front of the NAS (Settings → Advanced)
+    @Published private(set) var tokens = SignInToken.load()
 
     init() {
         if let data = UserDefaults.standard.data(forKey: "account"),
@@ -133,7 +169,16 @@ final class Session: ObservableObject {
         if let a = account, let pw = Keychain.get("password") { client = makeClient(a, pw) }
     }
 
+    /// New or changed app tokens: the connection uses them at once.
+    func setTokens(_ tokens: [SignInToken]) {
+        self.tokens = tokens
+        SignInToken.save(tokens)
+        if let a = account, let pw = Keychain.get("password") { client = makeClient(a, pw) }
+    }
+
     func signOut() {
+        tokens = []
+        SignInToken.save([])
         UserDefaults.standard.removeObject(forKey: "account")
         Keychain.delete("password")
         access = GatePass()
