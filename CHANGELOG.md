@@ -1,3 +1,6 @@
+## 1.0.223
+- App Store upload signs once with Apple's cloud certificate
+
 ## 1.0.222
 - iPhone app changes are uploaded to TestFlight automatically
 

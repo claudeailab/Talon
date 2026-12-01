@@ -277,11 +277,13 @@ jobs:
           set -o pipefail
           key=~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
-          # each upload needs a higher build number: the run number of this workflow
+          # each upload needs a higher build number: the run number of this workflow.
+          # Built unsigned: signing happens once, at the export below, with Apple's cloud-managed
+          # distribution certificate (no new certificate per run; Apple allows only a few).
           xcodebuild archive -project Talon.xcodeproj -scheme Talon -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Talon.xcarchive \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
-            "${auth[@]}" | tail -n 40
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 40
           cat > build/ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
