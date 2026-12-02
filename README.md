@@ -41,7 +41,7 @@ Sign in, then create your storage (RAID, volumes), shared folders and users. The
 
 ### 3. Optional: add your iPhone
 
-Turn on **Services → WebDAV** in Talon, install the [iPhone app](#iphone-app) and sign in.
+Install the [iPhone app](#iphone-app) and sign in.
 
 ## Support
 

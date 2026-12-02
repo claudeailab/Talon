@@ -1,3 +1,6 @@
+## 1.0.230
+- README: shorter iPhone step
+
 ## 1.0.229
 - iPhone app uploads to App Store Connect only when started by hand
 
