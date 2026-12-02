@@ -30,6 +30,12 @@ struct FolderView: View {
     /// how many items are in Recently deleted (the bin button's badge, on the first screen)
     @State private var binCount = 0
     @State private var help = false
+    /// the pictures of this folder, shown full screen (swipe between them, down to close)
+    @State private var viewer: Viewer?
+    /// sort order, the same in every folder: name, date, size or kind; "natural" is
+    /// A to Z for names and kinds, newest first for dates, largest first for sizes
+    @AppStorage("sortBy") private var sortBy = "name"
+    @AppStorage("sortNatural") private var sortNatural = true
 
     private var showsBin: Bool { path.isEmpty || isRoot }
 
@@ -60,9 +66,10 @@ struct FolderView: View {
                 if items.isEmpty {
                     empty
                 } else {
+                    let shown = sorted(items)
                     List {
-                        ForEach(items) { item in row(item) }
-                            .onDelete(perform: deleteAction(items))
+                        ForEach(shown) { item in row(item) }
+                            .onDelete(perform: deleteAction(shown))
                     }
                     .listStyle(.plain)
                 }
@@ -89,6 +96,7 @@ struct FolderView: View {
                 ToolbarItem(placement: .navigationBarTrailing) { binButton }
             }
             if inShare {
+                ToolbarItem(placement: .navigationBarTrailing) { sortMenu }
                 ToolbarItem(placement: .navigationBarTrailing) { addMenu }
             }
         }
@@ -102,6 +110,11 @@ struct FolderView: View {
         }
         .overlay { if let opening { busy("Opening \(opening)…") } }
         .quickLookPreview($preview)
+        .fullScreenCover(item: $viewer) { v in
+            ImageViewer(items: v.items, index: v.start)
+                .environment(\.dav, dav)
+                .modifier(ClearCover())
+        }
         .alert("Something went wrong", isPresented: Binding(get: { errorAlert != nil }, set: { if !$0 { errorAlert = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -147,6 +160,59 @@ struct FolderView: View {
                 }
         }
         .accessibilityLabel(binCount > 0 ? "Recently deleted, \(binCount) items" : "Recently deleted")
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort by", selection: $sortBy) {
+                Label("Name", systemImage: "textformat").tag("name")
+                Label("Date", systemImage: "calendar").tag("date")
+                Label("Size", systemImage: "internaldrive").tag("size")
+                Label("Kind", systemImage: "doc.on.doc").tag("kind")
+            }
+            Picker("Order", selection: $sortNatural) {
+                Text(orderNames.natural).tag(true)
+                Text(orderNames.reversed).tag(false)
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel("Sort")
+    }
+
+    private var orderNames: (natural: String, reversed: String) {
+        switch sortBy {
+        case "date": return ("Newest first", "Oldest first")
+        case "size": return ("Largest first", "Smallest first")
+        default: return ("A to Z", "Z to A")
+        }
+    }
+
+    /// Folders first, then files in the chosen order (names break ties).
+    private func sorted(_ list: [DavItem]) -> [DavItem] {
+        func byName(_ a: DavItem, _ b: DavItem) -> Bool { a.name.localizedStandardCompare(b.name) == .orderedAscending }
+        func ext(_ i: DavItem) -> String { (i.name as NSString).pathExtension.lowercased() }
+        return list.sorted { a, b in
+            if a.isDir != b.isDir { return a.isDir }
+            let before: Bool
+            switch sortBy {
+            case "date":
+                let x = a.modified ?? .distantPast, y = b.modified ?? .distantPast
+                if x == y { return byName(a, b) }
+                before = x > y
+            case "size":
+                let x = a.size ?? 0, y = b.size ?? 0
+                if x == y || a.isDir { return byName(a, b) }
+                before = x > y
+            case "kind":
+                if ext(a) == ext(b) { return byName(a, b) }
+                before = ext(a) < ext(b)
+            default:
+                if a.name.localizedStandardCompare(b.name) == .orderedSame { return false }
+                before = byName(a, b)
+            }
+            return sortNatural ? before : !before
+        }
     }
 
     private var addMenu: some View {
@@ -376,6 +442,13 @@ struct FolderView: View {
     }
 
     private func open(_ item: DavItem) async {
+        // pictures open in the viewer, with the folder's other pictures a swipe away
+        if FileThumb.isPicture(item.name) {
+            let pictures = sorted(searching ? (found?.items ?? [item]) : (items ?? [item])).filter { FileThumb.isPicture($0.name) }
+            let list = pictures.contains(item) ? pictures : [item]
+            viewer = Viewer(items: list, start: list.firstIndex(of: item) ?? 0)
+            return
+        }
         guard let dav, opening == nil else { return }
         opening = item.name
         defer { opening = nil }
@@ -453,7 +526,8 @@ struct FileThumb: View {
     @State private var image: UIImage?
 
     private static let pictures: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"]
-    private var isPicture: Bool { Self.pictures.contains((item.name as NSString).pathExtension.lowercased()) }
+    static func isPicture(_ name: String) -> Bool { pictures.contains((name as NSString).pathExtension.lowercased()) }
+    private var isPicture: Bool { Self.isPicture(item.name) }
 
     var body: some View {
         Group {
@@ -467,6 +541,25 @@ struct FileThumb: View {
         }
         .task(id: item.id) {
             if isPicture, image == nil { image = await dav?.thumbnail(item) }
+        }
+    }
+}
+
+/// The pictures shown full screen and the one tapped.
+struct Viewer: Identifiable {
+    let id = UUID()
+    let items: [DavItem]
+    let start: Int
+}
+
+/// A see-through full-screen cover (iOS 16.4 and later), so the folder shows behind a
+/// picture while it is swiped down.
+struct ClearCover: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content.presentationBackground(.clear)
+        } else {
+            content
         }
     }
 }

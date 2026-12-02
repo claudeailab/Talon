@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from . import activity, thumbs, webconfig, __version__, notify
 from .syslog import SystemLog
 from .webdav import PREFIX as DAV_PREFIX, WebDav
+from .util import real_ip
 from .auth import COOKIE, Sessions
 from .nas import Nas
 from .update import DemoUpdater, Updater, health as health_info
@@ -267,7 +268,7 @@ def create_app(cfg, platform) -> FastAPI:
         return user
 
     def client_ip(request: Request) -> str:
-        return request.client.host if request.client else "?"
+        return real_ip(request)   # the visitor, also behind a Cloudflare tunnel
 
     # ------------------------------------------------------------ auth
     def start_session(request: Request, response: Response, user: str, how: str) -> None:

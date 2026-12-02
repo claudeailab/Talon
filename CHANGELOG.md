@@ -1,3 +1,7 @@
+## 1.0.238
+- Behind a Cloudflare tunnel, sign-ins and lockouts use the visitor's real address
+- Activity and WebDAV Connections show the real address too
+
 ## 1.0.237
 - Dashboard: arrange and resize the cards (··· next to Dashboard in the menu → Customize dashboard)
 - The layout is saved per user on the NAS; hidden cards come back from the same menu

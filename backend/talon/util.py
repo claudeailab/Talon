@@ -140,3 +140,37 @@ def daily_window(hhmm: str, now: float, last_run: float = 0.0, hours: float = 2.
         start -= 86400
     due = now < start + hours * 3600 and last_run < start
     return due, (now if due else start + 86400)
+
+
+# ------------------------------------------------------------ the visitor's real address
+def _proxy(host: str) -> bool:
+    """A peer that may forward requests for others: this computer or the home network
+    (Cloudflare's cloudflared, a reverse proxy, a Docker bridge)."""
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return a.is_loopback or a.is_private or a.is_link_local
+
+
+def real_ip(request) -> str:
+    """Who is really asking. Behind a Cloudflare tunnel every request comes from the
+    tunnel's address, so failed sign-ins would lock everyone out and Activity would show
+    127.0.0.1. Cloudflare passes the visitor's address in CF-Connecting-IP (other proxies
+    in X-Forwarded-For); it is believed only when the request comes from a local proxy,
+    so nobody on the internet can pretend to be someone else."""
+    peer = request.client.host if request.client else ""
+    if peer and _proxy(peer):
+        fwd = request.headers.get("cf-connecting-ip") or \
+            (request.headers.get("x-forwarded-for") or "").split(",")[0]
+        fwd = fwd.strip()
+        if fwd and len(fwd) <= 45 and all(c in "0123456789abcdefABCDEF.:" for c in fwd):
+            return fwd
+    return peer or "?"
+
+
+def via_tunnel(request) -> bool:
+    """The request came through Cloudflare (or another proxy) from outside."""
+    peer = request.client.host if request.client else ""
+    return bool(peer and _proxy(peer) and (request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for")))

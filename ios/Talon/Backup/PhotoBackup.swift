@@ -75,7 +75,7 @@ final class PhotoBackup: ObservableObject {
     private func assets() -> [PHAsset] {
         let opts = PHFetchOptions()
         opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
-        // the kinds chosen under Settings (Backup Pictures, Backup Videos)
+        // the kinds chosen under Settings (Backup Photos, Backup Videos)
         let kinds = (pictures ? [PHAssetMediaType.image] : []) + (videos ? [PHAssetMediaType.video] : [])
         if kinds.isEmpty { return [] }
         opts.predicate = NSPredicate(format: "mediaType IN %@", kinds.map { NSNumber(value: $0.rawValue) })
@@ -188,7 +188,7 @@ final class PhotoBackup: ObservableObject {
 
     /// Finds new photos and hands them to iOS, which uploads them even after the app is
     /// closed. Called by iOS in the background (at night, while charging) and by the
-    /// Shortcuts action "Back up photos"; stops at the deadline. Returns how many were queued.
+    /// Shortcuts action "Backup Photos"; stops at the deadline. Returns how many were queued.
     func queueNewPhotos(until deadline: Date, force: Bool = false) async -> Int {
         guard force || automatic, !folder.isEmpty, !running, Pro.shared.active,
               PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading,

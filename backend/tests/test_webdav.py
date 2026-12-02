@@ -197,3 +197,22 @@ def test_live_connections_for_the_dashboard(client):
     assert me["app"] == "Talon NAS app" and me["status"] == "uploading"
     assert me["files"] == 2 and me["bytes"] == 2000 and me["files_today"] == 2
     assert me["folder"] == "Documents/Phone" and me["file"] == "IMG_1.jpg"
+
+
+def test_real_visitor_address_behind_a_tunnel():
+    from types import SimpleNamespace as NS
+    from talon.util import real_ip, via_tunnel
+
+    def req(peer, **headers):
+        return NS(client=NS(host=peer), headers={k.replace("_", "-"): v for k, v in headers.items()})
+
+    # through cloudflared on this computer: the visitor's address from Cloudflare
+    assert real_ip(req("127.0.0.1", cf_connecting_ip="203.0.113.7")) == "203.0.113.7"
+    assert via_tunnel(req("127.0.0.1", cf_connecting_ip="203.0.113.7"))
+    # a proxy on the home network, X-Forwarded-For: the first address
+    assert real_ip(req("192.168.1.20", x_forwarded_for="198.51.100.4, 10.0.0.1")) == "198.51.100.4"
+    # straight from the internet the header is not believed (nobody can pretend)
+    assert real_ip(req("8.8.4.4", cf_connecting_ip="1.2.3.4")) == "8.8.4.4"
+    # rubbish in the header is ignored
+    assert real_ip(req("127.0.0.1", cf_connecting_ip="<script>")) == "127.0.0.1"
+    assert not via_tunnel(req("192.168.1.5"))

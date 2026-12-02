@@ -1,10 +1,10 @@
 import AppIntents
 
-/// "Back up photos" in the Shortcuts app: run it from an automation (when the iPhone
+/// "Backup Photos" in the Shortcuts app: run it from an automation (when the iPhone
 /// connects to the charger, at a time of day, on arriving home…) to back up new photos
 /// without opening Talon. It hands them to iOS, which uploads them in the background.
 struct BackupPhotosIntent: AppIntent {
-    static var title: LocalizedStringResource = "Back up photos"
+    static var title: LocalizedStringResource = "Backup Photos"
     static var description = IntentDescription("Sends new photos to your Talon NAS.")
     static var openAppWhenRun = false
 
@@ -25,6 +25,6 @@ struct BackupPhotosIntent: AppIntent {
 
 struct TalonShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: BackupPhotosIntent(), phrases: ["Back up photos with \(.applicationName)"])
+        AppShortcut(intent: BackupPhotosIntent(), phrases: ["Backup Photos with \(.applicationName)"])
     }
 }

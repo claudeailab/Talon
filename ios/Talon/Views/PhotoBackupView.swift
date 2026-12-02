@@ -29,7 +29,7 @@ struct PhotoBackupView: View {
                     }
                 }
                 .disabled(backup.running)
-                Toggle(isOn: $backup.pictures) { Label("Backup Pictures", systemImage: "photo") }
+                Toggle(isOn: $backup.pictures) { Label("Backup Photos", systemImage: "photo") }
                     .disabled(backup.running)
                 Toggle(isOn: $backup.videos) { Label("Backup Videos", systemImage: "film") }
                     .disabled(backup.running)

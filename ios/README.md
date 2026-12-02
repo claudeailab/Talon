@@ -5,13 +5,14 @@ Browse the files on your Talon NAS and back up your camera roll to it.
 **Get it on the App Store:** <https://apps.apple.com/app/id6840921489>. Browsing, opening, sharing and uploading files are free;
 **Talon Pro** (0.99 USD a month) adds automatic camera roll backup.
 
-- **Files:** the shared folders you may open, their folders and files. Tap a file to
-  preview it (photos, videos, PDFs, documents) and share it. Upload files and photos,
+- **Files:** the shared folders you may open, their folders and files, sorted by name, date,
+  size or kind. Tap a file to preview it (photos, videos, PDFs, documents) and share it;
+  pictures open full screen (swipe left/right for the next, down to close). Upload files and photos,
   create folders, swipe to delete.
 - **Photos:** backs up the camera roll to a folder you choose (administrators: any
   folder on a volume, listed as **Volume <name>**; others: a shared folder), sorted into
   `<folder>/<year>/<month>/` (the month written like the NAS's date format, e.g. `2026/11-2026`), as the original files with their original dates.
-  Each photo is uploaded once. **Backup Pictures** and **Backup Videos** choose what is sent;
+  Each photo is uploaded once. **Backup Photos** and **Backup Videos** choose what is sent;
   **Backup Automatically** sends new ones each time the app opens and in the background.
 - **Recently deleted** (bin button in Files): restore what you deleted, for 30 days.
 
@@ -62,7 +63,7 @@ With **Back up automatically** on:
   charges, to queue new photos; iOS then uploads them by itself, also with the app closed.
 
 For a fixed moment, use the **Shortcuts** app: **Automation → New → Charger is connected**
-(or a time of day, arriving home…) **→ Run immediately → Back up photos (Talon)**. Each run
+(or a time of day, arriving home…) **→ Run immediately → Backup Photos (Talon)**. Each run
 queues the new photos and iOS uploads them in the background.
 
 iOS decides when background work runs: not in Low Power Mode, not after the app was

@@ -36,6 +36,7 @@ from xml.etree import ElementTree as ET
 from starlette.requests import Request
 
 from . import thumbs
+from .util import real_ip, via_tunnel
 from .restore import KEEP_DAYS, RECYCLE
 from .folderperms import has_default_acl
 from starlette.responses import FileResponse, JSONResponse, Response
@@ -179,7 +180,7 @@ class WebDav:
 
     # ------------------------------------------------------------ sign-in
     async def _user(self, req: Request) -> str:
-        ip = req.client.host if req.client else "?"
+        ip = real_ip(req)   # behind a tunnel: the visitor, so a lockout only hits them
         hdr = req.headers.get("authorization", "")
         if not hdr.lower().startswith("basic "):
             raise DavError(401, "Sign in with your Talon user name and password")
@@ -758,8 +759,8 @@ class WebDav:
 
     @staticmethod
     def _where(req: Request) -> str:
-        if req.headers.get("cf-connecting-ip"):
-            return "Remote (tunnel)"
+        if via_tunnel(req):
+            return f"Remote · {real_ip(req)}"
         host = req.client.host if req.client else ""
         if host.startswith(("127.", "::1")):
             return "This NAS"
