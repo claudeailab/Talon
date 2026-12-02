@@ -1,3 +1,6 @@
+## 1.0.234
+- README: shorter Getting started
+
 ## 1.0.233
 - README: shorter step 2
 

@@ -23,8 +23,6 @@ RAID, shared folders, users, OneDrive backup and alerts. One command installs it
 
 ## Getting started
 
-Talon runs on **your own computer**: a PC, mini-PC or Raspberry Pi becomes your NAS. You manage it from your browser.
-
 ### 1. Install Talon on the computer that will be your NAS
 
 ```bash
