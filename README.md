@@ -33,6 +33,22 @@ curl -fsSL https://raw.githubusercontent.com/claudeailab/Talon/main/install.sh |
 https://<nas-ip>/
 ```
 
+## iPhone app
+
+**Talon NAS** for iPhone: browse, preview, search and upload your files from anywhere, restore deleted files and back up your camera roll to your NAS. Free; **Talon Pro** adds automatic photo backup.
+
+<p align="center">
+  <a href="https://apps.apple.com/app/id6840921489"><img src="docs/app-store-badge.svg" height="44" alt="Download on the App Store"></a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/iphone-files.png" width="180" alt="Files">&nbsp;
+  <img src="docs/screenshots/iphone-photos.png" width="180" alt="Photo backup">&nbsp;
+  <img src="docs/screenshots/iphone-deleted.png" width="180" alt="Recently deleted">
+</p>
+
+Needs WebDAV turned on in Talon (**Services → WebDAV**).
+
 ## Support
 
 <div align="center">
@@ -84,7 +100,7 @@ https://<nas-ip>/
 - **Notifications:** email alerts with thresholds
 - **SD cards:** fewer writes to flash system disks
 - **Mobile:** phones, tablets, light and dark mode
-- **iPhone app:** files and camera roll backup
+- **[iPhone app](#iphone-app):** files and camera roll backup
 - **Documentation:** built-in searchable guide
 
 ## Screenshots
@@ -93,42 +109,45 @@ Click a screenshot to open the [gallery](https://claudeailab.github.io/Talon/scr
 
 <table>
   <tr>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#volumes"><img src="docs/screenshots/volumes.png" alt="Volumes on RAID or single disks"></a><br><sub>Volumes on RAID or single disks</sub></td>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#raid-wizard"><img src="docs/screenshots/raid-wizard.png" alt="RAID wizard"></a><br><sub>RAID wizard</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#volumes"><img src="docs/screenshots/volumes.png" alt="Volumes on RAID or single disks"></a><br><sub>Volumes on RAID or single disks</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#raid-wizard"><img src="docs/screenshots/raid-wizard.png" alt="RAID wizard"></a><br><sub>RAID wizard</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#files"><img src="docs/screenshots/files.png" alt="Browser with picture previews"></a><br><sub>Browser with picture previews</sub></td>
   </tr>
   <tr>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#files"><img src="docs/screenshots/files.png" alt="Browser with picture previews"></a><br><sub>Browser with picture previews</sub></td>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#recycle-bin"><img src="docs/screenshots/recycle-bin.png" alt="Recycle bin"></a><br><sub>Recycle bin</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#backup"><img src="docs/screenshots/backup.png" alt="Backup to a USB or internal disk"></a><br><sub>Backup to a USB or internal disk</sub></td>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#onedrive"><img src="docs/screenshots/onedrive.png" alt="OneDrive backup and sync"></a><br><sub>OneDrive backup and sync</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#onedrive-wizard"><img src="docs/screenshots/onedrive-wizard.png" alt="OneDrive task wizard"></a><br><sub>OneDrive task wizard</sub></td>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#new-share"><img src="docs/screenshots/new-share.png" alt="New shared folder wizard"></a><br><sub>New shared folder wizard</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#users"><img src="docs/screenshots/users.png" alt="Users &amp; Groups"></a><br><sub>Users &amp; Groups</sub></td>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#services"><img src="docs/screenshots/services.png" alt="Services"></a><br><sub>Services</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#antivirus"><img src="docs/screenshots/antivirus.png" alt="Antivirus"></a><br><sub>Antivirus</sub></td>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#updates"><img src="docs/screenshots/updates.png" alt="Updates"></a><br><sub>Updates</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#activity"><img src="docs/screenshots/activity.png" alt="Activity log"></a><br><sub>Activity log</sub></td>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#scheduled"><img src="docs/screenshots/scheduled.png" alt="Scheduled scripts"></a><br><sub>Scheduled scripts</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#notifications"><img src="docs/screenshots/notifications.png" alt="Thresholds"></a><br><sub>Thresholds</sub></td>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#documentation"><img src="docs/screenshots/documentation.png" alt="Built-in documentation"></a><br><sub>Built-in documentation</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#dashboard-dark"><img src="docs/screenshots/dashboard-dark.png" alt="Dark mode"></a><br><sub>Dark mode</sub></td>
-    <td width="50%"></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#recycle-bin"><img src="docs/screenshots/recycle-bin.png" alt="Recycle bin"></a><br><sub>Recycle bin</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#backup"><img src="docs/screenshots/backup.png" alt="Backup to a USB or internal disk"></a><br><sub>Backup to a USB or internal disk</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#onedrive"><img src="docs/screenshots/onedrive.png" alt="OneDrive backup and sync"></a><br><sub>OneDrive backup and sync</sub></td>
   </tr>
 </table>
+
+<details>
+<summary><b>More screenshots</b> (11)</summary>
+<br>
+
+<table>
+  <tr>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#onedrive-wizard"><img src="docs/screenshots/onedrive-wizard.png" alt="OneDrive task wizard"></a><br><sub>OneDrive task wizard</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#new-share"><img src="docs/screenshots/new-share.png" alt="New shared folder wizard"></a><br><sub>New shared folder wizard</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#users"><img src="docs/screenshots/users.png" alt="Users &amp; Groups"></a><br><sub>Users &amp; Groups</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#services"><img src="docs/screenshots/services.png" alt="Services"></a><br><sub>Services</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#antivirus"><img src="docs/screenshots/antivirus.png" alt="Antivirus"></a><br><sub>Antivirus</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#updates"><img src="docs/screenshots/updates.png" alt="Updates"></a><br><sub>Updates</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#activity"><img src="docs/screenshots/activity.png" alt="Activity log"></a><br><sub>Activity log</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#scheduled"><img src="docs/screenshots/scheduled.png" alt="Scheduled scripts"></a><br><sub>Scheduled scripts</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#notifications"><img src="docs/screenshots/notifications.png" alt="Thresholds"></a><br><sub>Thresholds</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#documentation"><img src="docs/screenshots/documentation.png" alt="Built-in documentation"></a><br><sub>Built-in documentation</sub></td>
+    <td width="33%" align="center"><a href="https://claudeailab.github.io/Talon/screenshots.html#dashboard-dark"><img src="docs/screenshots/dashboard-dark.png" alt="Dark mode"></a><br><sub>Dark mode</sub></td>
+    <td width="33%"></td>
+  </tr>
+</table>
+
+</details>
 
 ## Updates
 

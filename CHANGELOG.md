@@ -1,3 +1,7 @@
+## 1.0.226
+- Talon for iPhone is on the App Store: link and screenshots on the website and README
+- README: shorter screenshot section
+
 ## 1.0.225
 - iPhone app: sign-in tokens for any provider under Settings → Advanced
 

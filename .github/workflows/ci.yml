@@ -84,7 +84,7 @@ jobs:
           BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: |
           if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
-             || git diff --name-only "$BEFORE" HEAD | grep -qE '^(site/|docs/screenshots/|docs/logo\.svg$|frontend/public/guide/|\.github/workflows/ci\.yml$)'; then
+             || git diff --name-only "$BEFORE" HEAD | grep -qE '^(site/|docs/screenshots/|docs/logo\.svg$|docs/app-store-badge\.svg$|frontend/public/guide/|\.github/workflows/ci\.yml$)'; then
             echo "changed=1" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-python@v7
@@ -175,7 +175,7 @@ jobs:
       - name: Build site
         run: |
           mkdir -p _site/screenshots _site/guide
-          cp site/*.html site/style.css site/guide.json docs/logo.svg _site/
+          cp site/*.html site/style.css site/guide.json docs/logo.svg docs/app-store-badge.svg _site/
           cp docs/screenshots/*.png _site/screenshots/
           cp frontend/public/guide/*.webp _site/guide/
       - uses: actions/upload-pages-artifact@v5

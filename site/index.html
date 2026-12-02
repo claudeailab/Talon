@@ -54,6 +54,23 @@
   table { margin: 32px auto 0; border-collapse: collapse; font-size: 15px; }
   td, th { padding: 10px 18px; border-bottom: 1px solid var(--line); text-align: left; }
   th { color: var(--soft); font-weight: 600; font-size: 13px; }
+  .store { display: inline-flex; height: 44px; }
+  .store img { height: 44px; width: auto; display: block; }
+  .actions .store { margin-left: 2px; }
+  .iphone { display: grid; grid-template-columns: 1fr 1.15fr; gap: 48px; align-items: center; }
+  .iphone h2, .iphone .eyebrow { text-align: left; }
+  .iphone .lead { text-align: left; margin-left: 0; }
+  .iphone ul { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 10px; }
+  .iphone li { display: flex; gap: 12px; align-items: flex-start; color: var(--muted); font-size: 15.5px; }
+  .iphone li b { color: var(--fg); }
+  .tick { flex-shrink: 0; width: 22px; height: 22px; margin-top: 1px; border-radius: 7px; background: var(--brand-soft); color: var(--link); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+  .get { display: flex; align-items: center; gap: 16px; margin-top: 28px; }
+  .get .note { color: var(--soft); font-size: 13.5px; line-height: 1.4; }
+  .phones { position: relative; height: 600px; }
+  .phones img { position: absolute; width: 230px; border-radius: 34px; border: 6px solid #111; box-shadow: 0 30px 60px -20px rgba(0,0,0,.45); }
+  .phones .p1 { left: 0; top: 60px; transform: rotate(-6deg); }
+  .phones .p2 { left: 155px; top: 0; z-index: 2; }
+  .phones .p3 { left: 310px; top: 60px; transform: rotate(6deg); }
   @media (max-width: 960px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 760px) {
     .hero { padding-top: 44px; }
@@ -61,7 +78,9 @@
     .sub { font-size: 17px; }
     .install { flex-direction: column; align-items: stretch; padding: 14px; }
     .install .btn { height: 42px; }
-    .grid, .steps, .shots, .two { grid-template-columns: 1fr; }
+    .grid, .steps, .shots, .two, .iphone { grid-template-columns: 1fr; }
+    .phones { height: auto; display: flex; justify-content: center; gap: 8px; }
+    .phones img { position: static; width: 31%; border-width: 4px; border-radius: 20px; transform: none !important; }
     td, th { padding: 9px 10px; }
   }
 </style>
@@ -73,6 +92,7 @@
     <button class="menu-btn" aria-label="Menu" onclick="document.querySelector('.nav').classList.toggle('open')">☰</button>
     <nav class="nav">
       <a href="#features">Features</a>
+      <a href="#iphone">iPhone app</a>
       <a href="screenshots.html">Screenshots</a>
       <a href="docs.html">Documentation</a>
       <a href="https://github.com/claudeailab/Talon/releases">Releases</a>
@@ -83,7 +103,7 @@
 
 <div class="hero">
   <div class="wrap">
-    <a class="badge" id="latest" href="https://github.com/claudeailab/Talon/releases">Free and open source · <b>MIT licensed</b></a>
+    <a class="badge" href="#iphone">New · <b>Talon for iPhone</b> is on the App Store →</a>
     <h1>Turn any Debian or Ubuntu computer into a NAS</h1>
     <p class="sub">RAID, shared folders, users, OneDrive backup and alerts, managed from your browser or your phone.</p>
     <div class="install">
@@ -94,6 +114,7 @@
     <div class="actions">
       <a class="btn" href="docs.html">Read the guide</a>
       <a class="btn" href="screenshots.html">See screenshots</a>
+      <a class="store" href="https://apps.apple.com/app/id6840921489"><img src="app-store-badge.svg" alt="Download on the App Store"></a>
     </div>
   </div>
   <img class="hero-shot" src="screenshots/dashboard-dark.png" alt="The Talon dashboard">
@@ -117,6 +138,32 @@
       <div class="feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg></div><h3>Antivirus</h3><p>ClamAV scans of whole volumes, on demand or scheduled, with a quarantine.</p></div>
       <div class="feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></div><h3>Updates</h3><p>Talon and the operating system update from the web interface, or automatically at a time you choose.</p></div>
       <div class="feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg></div><h3>Phones and tablets</h3><p>The whole interface works on a phone, in light and dark mode.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="iphone" class="alt">
+  <div class="wrap iphone">
+    <div>
+      <div class="eyebrow">Talon for iPhone</div>
+      <h2>Your NAS in your pocket</h2>
+      <p class="lead">Your files at home and away, straight from your own NAS. No account with us, no cloud, no tracking.</p>
+      <ul>
+        <li><span class="tick">✓</span><span><b>Browse and preview</b> your shared folders, with picture previews</span></li>
+        <li><span class="tick">✓</span><span><b>Open, share and upload</b> photos, videos, PDFs and documents</span></li>
+        <li><span class="tick">✓</span><span><b>Search</b> your files by name</span></li>
+        <li><span class="tick">✓</span><span><b>Recently deleted:</b> restore files for 30 days</span></li>
+        <li><span class="tick">✓</span><span><b>Automatic photo backup</b> to your NAS, sorted by year and month (Talon Pro)</span></li>
+      </ul>
+      <div class="get">
+        <a class="store" href="https://apps.apple.com/app/id6840921489"><img src="app-store-badge.svg" alt="Download on the App Store"></a>
+        <span class="note">Free. Talon Pro, for automatic<br>photo backup, is $0.99 a month.</span>
+      </div>
+    </div>
+    <div class="phones">
+      <img class="p1" src="screenshots/iphone-files.png" alt="Files on the iPhone" loading="lazy">
+      <img class="p2" src="screenshots/iphone-photos.png" alt="Photo backup" loading="lazy">
+      <img class="p3" src="screenshots/iphone-deleted.png" alt="Recently deleted" loading="lazy">
     </div>
   </div>
 </section>
@@ -186,17 +233,6 @@
     catch { e.target.textContent = "Select and copy"; }
     setTimeout(() => (e.target.textContent = "Copy"), 2000);
   };
-  // the latest release, from GitHub
-  fetch("https://api.github.com/repos/claudeailab/Talon/releases/latest")
-    .then((r) => (r.ok ? r.json() : null))
-    .then((rel) => {
-      if (!rel || !rel.tag_name) return;
-      const a = document.getElementById("latest");
-      a.href = rel.html_url;
-      a.innerHTML = "Latest release <b></b> · What's new →";
-      a.querySelector("b").textContent = rel.tag_name;
-    })
-    .catch(() => {});
 </script>
 </body>
 </html>
