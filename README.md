@@ -21,33 +21,27 @@ RAID, shared folders, users, OneDrive backup and alerts. One command installs it
 >
 > 🤖 Every line of Talon was written by AI, 🧑‍💻 guided, reviewed and tested with great love and care by a systems engineer with 🏗️ **more than 25 years** of infrastructure experience. 🔍 The code is open: you are welcome to inspect it, [raise an issue](https://github.com/claudeailab/Talon/issues) or [open a pull request](https://github.com/claudeailab/Talon/pulls).
 
-## Install
+## Getting started
+
+Talon runs on **your own computer**: a PC, mini-PC or Raspberry Pi becomes your NAS. You manage it from your browser.
+
+### 1. Install Talon on the computer that will be your NAS
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/claudeailab/Talon/main/install.sh | bash
 ```
 
-## Access
+### 2. Open Talon in your browser
 
 ```text
 https://<nas-ip>/
 ```
 
-## iPhone app
+Sign in, then create your storage (RAID, volumes), shared folders and users. The built-in guide walks you through each step ([read it online](https://claudeailab.github.io/Talon/docs.html)).
 
-**Talon NAS** for iPhone: browse, preview, search and upload your files from anywhere, restore deleted files and back up your camera roll to your NAS. Free; **Talon Pro** adds automatic photo backup.
+### 3. Optional: add your iPhone
 
-<p align="center">
-  <a href="https://apps.apple.com/app/id6840921489"><img src="docs/app-store-badge.svg" height="44" alt="Download on the App Store"></a>
-</p>
-
-<p align="center">
-  <a href="https://claudeailab.github.io/Talon/screenshots.html#iphone-files"><img src="docs/screenshots/iphone-files.png" width="180" alt="Files"></a>&nbsp;
-  <a href="https://claudeailab.github.io/Talon/screenshots.html#iphone-photos"><img src="docs/screenshots/iphone-photos.png" width="180" alt="Photo backup"></a>&nbsp;
-  <a href="https://claudeailab.github.io/Talon/screenshots.html#iphone-deleted"><img src="docs/screenshots/iphone-deleted.png" width="180" alt="Recently deleted"></a>
-</p>
-
-Needs WebDAV turned on in Talon (**Services → WebDAV**).
+Turn on **Services → WebDAV** in Talon, install the [iPhone app](#iphone-app) and sign in.
 
 ## Support
 
@@ -148,6 +142,23 @@ Click a screenshot to open the [gallery](https://claudeailab.github.io/Talon/scr
 </table>
 
 </details>
+
+## iPhone app
+
+> [!NOTE]
+> The iPhone app is a companion for a Talon NAS. It needs a computer running Talon (see [Getting started](#getting-started)).
+
+**Talon NAS** for iPhone: Browse, preview, search, upload your files from anywhere, and restore deleted files, all for free! **Talon Pro** adds automatic camera roll backup, from your iPhone to your NAS.
+
+<p align="center">
+  <a href="https://apps.apple.com/app/id6840921489"><img src="docs/app-store-badge.svg" height="44" alt="Download on the App Store"></a>
+</p>
+
+<p align="center">
+  <a href="https://claudeailab.github.io/Talon/screenshots.html#iphone-files"><img src="docs/screenshots/iphone-files.png" width="180" alt="Files"></a>&nbsp;
+  <a href="https://claudeailab.github.io/Talon/screenshots.html#iphone-photos"><img src="docs/screenshots/iphone-photos.png" width="180" alt="Photo backup"></a>&nbsp;
+  <a href="https://claudeailab.github.io/Talon/screenshots.html#iphone-deleted"><img src="docs/screenshots/iphone-deleted.png" width="180" alt="Recently deleted"></a>
+</p>
 
 ## Updates
 

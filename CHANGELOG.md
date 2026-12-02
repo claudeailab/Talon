@@ -1,3 +1,6 @@
+## 1.0.228
+- README: Getting started in three steps; iPhone app section after the screenshots
+
 ## 1.0.227
 - iPhone app screenshots in the website gallery; they open there from the home page and README
 
