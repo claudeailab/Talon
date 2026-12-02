@@ -667,7 +667,7 @@
      },
      {
       "steps": [
-       "On the [Services](/services) page, turn on **WebDAV** and click **Copy address**.",
+       "On the [Services](/services) page, turn on **WebDAV** and copy the address with the button next to it.",
        "In the app, add a WebDAV server with that address and your Talon user name and password."
       ]
      },
@@ -678,7 +678,7 @@
       "p": "Administrators also see each mounted volume as **Volume <name>**, with every folder on it, for example to back up a phone's photos to a folder that is not shared. Items deleted there go to the volume's recycle bin."
      },
      {
-      "p": "To see uploads as they happen, the [Dashboard](/) shows **Phone uploads**: who is sending files now, to which folder and how fast, and the last finished backups. On the [Services](/services) page, **Connections** under WebDAV lists everyone who used it in the last day, with the app, home network or remote, and what they sent today. [Activity](/activity) keeps a summary line every 5 minutes."
+      "p": "To see uploads as they happen, the [Dashboard](/) shows **Phone uploads**: who is sending files now, to which folder and how fast, and the last finished backups. On the [Services](/services) page, **Connections** on the WebDAV row lists everyone who used it in the last day, with the app, home network or remote, and what they sent today. [Activity](/activity) keeps a summary line every 5 minutes."
      },
      {
       "warn": "Through Cloudflare's free plan, a single upload can be at most 100 MB, so very large videos may fail to upload. Over your home network there is no limit."

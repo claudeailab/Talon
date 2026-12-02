@@ -1,3 +1,6 @@
+## 1.0.240
+- Services: Connections is the WebDAV row's button; copy the address with the icon next to it
+
 ## 1.0.239
 - Dashboard: place cards anywhere (gaps stay), resize width and height, see where a card will land
 - Cards in the way move down instead of overlapping

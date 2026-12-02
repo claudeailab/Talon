@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Apple, BarChart3, Cloud, Copy, FolderSync, MemoryStick, ShieldCheck, Globe, Monitor, Network, RotateCw, Server, Settings2, Terminal } from "lucide-react";
+import { Apple, BarChart3, Smartphone, Cloud, Copy, FolderSync, MemoryStick, ShieldCheck, Globe, Monitor, Network, RotateCw, Server, Settings2, Terminal } from "lucide-react";
 import { api } from "../lib/api";
 import { ago, bytes, date } from "../lib/format";
 import { useAction } from "../lib/hooks";
@@ -60,18 +60,19 @@ export default function ServicesPage() {
       </div>
       <div className="col-span-2 row-start-2 min-w-0 text-[13px] text-zinc-500 lg:col-span-1 lg:row-start-auto dark:text-zinc-400">
         {s.description}
-        {s.id === "webdav" && s.enabled && <span className="ml-1.5 font-mono text-[12px] break-all text-zinc-700 dark:text-zinc-300">{davUrl}</span>}
         {s.id === "webdav" && s.enabled && (
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <button type="button" className="text-[13px] font-medium text-brand-600 hover:text-brand-500 dark:text-brand-400" onClick={() => setConns(true)}>
-              Connections
+          <span className="ml-1.5 inline-flex items-center gap-1 align-middle">
+            <span className="font-mono text-[12px] break-all text-zinc-700 dark:text-zinc-300">{davUrl}</span>
+            <button
+              type="button"
+              title="Copy address"
+              aria-label="Copy address"
+              onClick={() => navigator.clipboard?.writeText(davUrl).then(() => toast("success", "Address copied"), () => toast("error", "Copy failed"))}
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/10 dark:hover:text-zinc-200"
+            >
+              <Copy className="size-3.5" />
             </button>
-            {uploading ? (
-              <Badge tone="violet" dot>
-                {uploading} uploading
-              </Badge>
-            ) : null}
-          </div>
+          </span>
         )}
       </div>
       <div className="row-start-3 lg:row-start-auto">
@@ -85,14 +86,11 @@ export default function ServicesPage() {
       </div>
       <div className="row-start-3 justify-self-end lg:row-start-auto lg:justify-self-start">
         {s.id === "webdav" ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Copy className="size-3.5" />}
-            disabled={!s.enabled}
-            onClick={() => navigator.clipboard?.writeText(davUrl).then(() => toast("success", "Address copied"), () => toast("error", "Copy failed"))}
-          >
-            Copy address
+          <Button size="sm" variant="ghost" icon={<Smartphone className="size-3.5" />} disabled={!s.enabled} onClick={() => setConns(true)}>
+            Connections
+            {uploading ? (
+              <span className="ml-0.5 rounded-full bg-brand-500 px-1.5 text-[11px] leading-[18px] font-semibold text-white tabular">{uploading}</span>
+            ) : null}
           </Button>
         ) : s.id === "sdcard" ? (
           <Button size="sm" variant="ghost" icon={<BarChart3 className="size-3.5" />} onClick={() => setStats(true)}>
