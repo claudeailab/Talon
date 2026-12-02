@@ -682,6 +682,10 @@ def create_app(cfg, platform) -> FastAPI:
         return platform.services() + [nas.cloud.service_info(), webdav.service_info(), nas.antivirus.service_info(),
                                       nas.ramlog.service_info()]
 
+    @app.get("/api/webdav/connections")
+    def webdav_connections(_u: str = Depends(current_user)):
+        return {"enabled": webdav.enabled(), "connections": webdav.connections()}
+
     @app.post("/api/services/{sid}/{action}")
     def service_action(sid: str, action: str, user: str = Depends(current_user)):
         if sid == "sdcard":

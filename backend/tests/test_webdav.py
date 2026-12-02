@@ -183,3 +183,17 @@ def test_users_get_only_the_shared_folders_given_to_them(client):
     assert client.put("/api/users/zoe/shares", json={"shares": {"Private": "none"}}).status_code == 200
     assert "/dav/Private/" not in client.request("PROPFIND", "/dav/", headers={**z, "Depth": "1"}).text
     assert client.put("/api/users/zoe/shares", json={"shares": {"Nope": "ro"}}).status_code == 400
+
+
+def test_live_connections_for_the_dashboard(client):
+    client.post("/api/services/webdav/enable")
+    h = {**_auth(), "User-Agent": "Talon/239 CFNetwork/3826 Darwin/25.0.0"}
+    assert client.request("MKCOL", "/dav/Documents/Phone", headers=h).status_code == 201
+    for i in range(2):
+        assert client.put(f"/dav/Documents/Phone/IMG_{i}.jpg", content=b"x" * 1000, headers=h).status_code == 201
+    r = client.get("/api/webdav/connections")
+    assert r.status_code == 200 and r.json()["enabled"] is True
+    me = next(c for c in r.json()["connections"] if c["user"] == "admin")
+    assert me["app"] == "Talon NAS app" and me["status"] == "uploading"
+    assert me["files"] == 2 and me["bytes"] == 2000 and me["files_today"] == 2
+    assert me["folder"] == "Documents/Phone" and me["file"] == "IMG_1.jpg"

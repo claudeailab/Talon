@@ -7,6 +7,7 @@ import { useAction } from "../lib/hooks";
 import { navigate } from "../lib/router";
 import type { Service } from "../lib/types";
 import { Badge, Button, Card, Modal, PageHeader, PageLoader, StatusDot, Switch, useToast } from "../components/ui";
+import { ConnectionsModal, useConnections } from "../components/connections";
 
 const ICONS: Record<string, React.ReactNode> = {
   smb: <Monitor className="size-5" />,
@@ -33,6 +34,9 @@ export default function ServicesPage() {
   });
   const toast = useToast();
   const [stats, setStats] = useState(false);
+  const [conns, setConns] = useState(false);
+  const live = useConnections();
+  const uploading = live.data?.connections.filter((c) => c.status === "uploading").length ?? 0;
   const davUrl = `${location.origin}/dav/`;
   if (!data) return <PageLoader />;
   const groups: [string, Service[]][] = [
@@ -57,6 +61,18 @@ export default function ServicesPage() {
       <div className="col-span-2 row-start-2 min-w-0 text-[13px] text-zinc-500 lg:col-span-1 lg:row-start-auto dark:text-zinc-400">
         {s.description}
         {s.id === "webdav" && s.enabled && <span className="ml-1.5 font-mono text-[12px] break-all text-zinc-700 dark:text-zinc-300">{davUrl}</span>}
+        {s.id === "webdav" && s.enabled && (
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <button type="button" className="text-[13px] font-medium text-brand-600 hover:text-brand-500 dark:text-brand-400" onClick={() => setConns(true)}>
+              Connections
+            </button>
+            {uploading ? (
+              <Badge tone="violet" dot>
+                {uploading} uploading
+              </Badge>
+            ) : null}
+          </div>
+        )}
       </div>
       <div className="row-start-3 lg:row-start-auto">
         {s.app ? (
@@ -108,6 +124,7 @@ export default function ServicesPage() {
       {stats && data.find((x) => x.id === "sdcard")?.writes && (
         <SdStatsModal w={data.find((x) => x.id === "sdcard")!.writes!} on={!!data.find((x) => x.id === "sdcard")?.active} onClose={() => setStats(false)} />
       )}
+      {conns && <ConnectionsModal onClose={() => setConns(false)} />}
       {groups.map(([title, list]) =>
         list.length ? (
           <section key={title} className="mb-5">

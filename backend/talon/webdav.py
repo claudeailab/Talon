@@ -51,6 +51,10 @@ AUTH_CACHE_SECONDS = 300
 FAIL_LIMIT, FAIL_WINDOW = 10, 300
 # a search stops after this many matches or seconds, so a huge volume cannot keep the NAS busy
 SEARCH_MAX, SEARCH_SECONDS = 200, 8
+# live view for administrators (Dashboard, Services → WebDAV → Connections): a user counts as
+# uploading while a file arrives or within UPLOADING_GAP seconds of the last one; uploads more
+# than SESSION_GAP apart start a new batch; clients unseen for a day are forgotten
+UPLOADING_GAP, SESSION_GAP, FORGET_AFTER, SPEED_WINDOW = 20, 600, 86400, 10
 
 
 class DavError(Exception):
@@ -86,6 +90,7 @@ class WebDav:
         self._counts: Dict[Tuple[str, str, str], int] = {}
         self._counts_flushed = time.time()
         self._users_cache: Tuple[float, Dict[str, dict]] = (0.0, {})
+        self._live: Dict[str, dict] = {}                  # user -> what they are doing (memory only)
 
     def _users(self, fresh: bool = False) -> Dict[str, dict]:
         """The local users, refreshed every 30 seconds (each request needs them)."""
@@ -135,6 +140,7 @@ class WebDav:
         if req.method == "OPTIONS" and not req.headers.get("authorization"):
             return self._options()
         user = await self._user(req)
+        self._seen(req, user)
         self._flush_counts()
         rel = self._rel(req.scope.get("path", ""))
         m = req.method.upper()
@@ -562,21 +568,28 @@ class WebDav:
         if not os.path.isdir(parent):
             raise DavError(409, "The folder does not exist")
         existed = os.path.exists(target)
+        folder = "/".join(parts[:-1])
+        self._upload_start(user, parts[-1], folder)
+        ok = False
         fd, tmp = tempfile.mkstemp(prefix=".talon-upload-", dir=parent)
         try:
             with os.fdopen(fd, "wb") as f:
                 async for chunk in req.stream():
                     f.write(chunk)
+                    self._upload_bytes(user, len(chunk))
             mtime = req.headers.get("x-oc-mtime")              # Nextcloud-style clients send the original date
             if mtime and mtime.isdigit():
                 os.utime(tmp, (time.time(), int(mtime)))
             os.replace(tmp, target)
+            ok = True
         except BaseException:
             try:
                 os.unlink(tmp)
             except OSError:
                 pass
             raise
+        finally:
+            self._upload_end(user, ok, os.path.getsize(target) if ok else 0)
         self._own(target, user)
         self._count(user, share["name"], "uploaded")
         st = os.stat(target)
@@ -727,6 +740,110 @@ class WebDav:
         resp.headers["Lock-Token"] = f"<{token}>"
         return resp
 
+    # ------------------------------------------------------------ live view (who is connected)
+    @staticmethod
+    def _app_name(ua: str) -> str:
+        u = ua.lower()
+        if u.startswith("talon/"):
+            return "Talon NAS app"
+        if "microsoft-webdav" in u:
+            return "Windows"
+        if "webdavfs" in u or "webdavlib" in u:
+            return "macOS Finder"
+        if "davfs" in u or "gvfs" in u or "dolphin" in u or "kio" in u:
+            return "Linux"
+        if "rclone" in u:
+            return "rclone"
+        return "WebDAV app"
+
+    @staticmethod
+    def _where(req: Request) -> str:
+        if req.headers.get("cf-connecting-ip"):
+            return "Remote (tunnel)"
+        host = req.client.host if req.client else ""
+        if host.startswith(("127.", "::1")):
+            return "This NAS"
+        if host.startswith(("10.", "192.168.", "169.254.", "fc", "fd", "fe80")) or \
+                any(host.startswith(f"172.{n}.") for n in range(16, 32)):
+            return "Home network"
+        return "Internet"
+
+    def _entry(self, user: str, now: float) -> dict:
+        e = self._live.get(user)
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        if e is None:
+            e = self._live[user] = {"user": user, "app": "", "where": "", "last_seen": now, "active": 0,
+                                    "file": "", "folder": "", "speed": deque(), "files": 0, "bytes": 0,
+                                    "session_folder": "", "last_upload": 0.0, "day": day,
+                                    "files_today": 0, "bytes_today": 0}
+        if e["day"] != day:
+            e.update(day=day, files_today=0, bytes_today=0)
+        return e
+
+    def _seen(self, req: Request, user: str) -> None:
+        now = time.time()
+        with self._lock:
+            e = self._entry(user, now)
+            e["last_seen"] = now
+            e["app"] = self._app_name(req.headers.get("user-agent", ""))
+            e["where"] = self._where(req)
+
+    def _upload_start(self, user: str, name: str, folder: str) -> None:
+        now = time.time()
+        with self._lock:
+            e = self._entry(user, now)
+            if now - e["last_upload"] > SESSION_GAP and not e["active"]:
+                e.update(files=0, bytes=0)               # a new batch
+            e["active"] += 1
+            e.update(file=name, folder=folder, session_folder=folder.split("/")[0] if folder else "")
+
+    def _upload_bytes(self, user: str, n: int) -> None:
+        now = time.time()
+        with self._lock:
+            e = self._live.get(user)
+            if e is not None:
+                e["speed"].append((now, n))
+                while e["speed"] and now - e["speed"][0][0] > SPEED_WINDOW:
+                    e["speed"].popleft()
+
+    def _upload_end(self, user: str, ok: bool, size: int) -> None:
+        now = time.time()
+        with self._lock:
+            e = self._entry(user, now)
+            e["active"] = max(0, e["active"] - 1)
+            if ok:
+                e["files"] += 1
+                e["bytes"] += size
+                e["files_today"] += 1
+                e["bytes_today"] += size
+                e["last_upload"] = now
+
+    def connections(self) -> List[dict]:
+        """Who used WebDAV in the last day and what they are doing, newest first; for administrators."""
+        now = time.time()
+        out = []
+        with self._lock:
+            for user in [u for u, e in self._live.items() if now - e["last_seen"] > FORGET_AFTER and not e["active"]]:
+                del self._live[user]
+            for e in self._live.values():
+                self._entry(e["user"], now)              # new day: today's counts start again
+                while e["speed"] and now - e["speed"][0][0] > SPEED_WINDOW:
+                    e["speed"].popleft()
+                uploading = bool(e["active"]) or (e["last_upload"] and now - e["last_upload"] < UPLOADING_GAP)
+                status = "uploading" if uploading else "done" if e["files"] and now - e["last_upload"] < FORGET_AFTER else "idle"
+                out.append({
+                    "user": e["user"], "app": e["app"], "where": e["where"], "status": status,
+                    "file": e["file"] if uploading else "", "folder": e["folder"],
+                    "files": e["files"], "bytes": e["bytes"],
+                    "speed": int(sum(n for _, n in e["speed"]) / SPEED_WINDOW) if uploading else 0,
+                    "files_today": e["files_today"], "bytes_today": e["bytes_today"],
+                    "last_seen": int(e["last_seen"]), "last_upload": int(e["last_upload"]) or None,
+                })
+        if self.demo and not out:
+            out = _demo_connections(now)
+        rank = {"uploading": 0, "done": 1, "idle": 2}
+        return sorted(out, key=lambda c: (rank[c["status"]], -c["last_seen"]))
+
     # ------------------------------------------------------------ activity (summarised)
     def _count(self, user: str, share: str, what: str) -> None:
         with self._lock:
@@ -740,6 +857,22 @@ class WebDav:
             self._counts_flushed = time.time()
         for (user, share, what), n in sorted(counts.items()):
             self.nas.state.log_activity(user, f"WebDAV: {what} {n} item{'s' if n != 1 else ''} in {share}", "info", "files")
+
+
+def _demo_connections(now: float) -> List[dict]:
+    """Sample rows for demo mode, so the live view can be seen without a phone."""
+    return [
+        {"user": "alex", "app": "Talon NAS app", "where": "Remote (tunnel)", "status": "uploading",
+         "file": "IMG_1402.HEIC", "folder": "Photos/2026/12-2026", "files": 31, "bytes": 214_000_000,
+         "speed": 4_200_000, "files_today": 81, "bytes_today": 402_000_000,
+         "last_seen": int(now), "last_upload": int(now - 2)},
+        {"user": "maria", "app": "Talon NAS app", "where": "Home network", "status": "done",
+         "file": "", "folder": "Family/Maria/2026/12-2026", "files": 18, "bytes": 96_000_000, "speed": 0,
+         "files_today": 18, "bytes_today": 96_000_000, "last_seen": int(now - 1500), "last_upload": int(now - 1500)},
+        {"user": "george", "app": "Windows", "where": "Home network", "status": "idle",
+         "file": "", "folder": "", "files": 0, "bytes": 0, "speed": 0, "files_today": 0, "bytes_today": 0,
+         "last_seen": int(now - 7200), "last_upload": None},
+    ]
 
 
 def _isdir(st: os.stat_result) -> bool:

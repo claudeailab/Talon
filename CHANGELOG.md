@@ -1,3 +1,7 @@
+## 1.0.236
+- Dashboard: Phone uploads shows who is sending files to the NAS right now
+- Services → WebDAV → Connections: everyone who used WebDAV in the last day
+
 ## 1.0.235
 - README: step 2 links to the guide in its title
 

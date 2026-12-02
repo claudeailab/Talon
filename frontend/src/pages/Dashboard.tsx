@@ -23,6 +23,7 @@ import { DiskIcon, DiskStatusBadge, HealthBadge } from "../components/disk";
 import { VolumeStatusBadge } from "./Volumes";
 import { StatusBadge } from "../components/storage";
 import { HistoryModal, type HistoryMetric } from "../components/history";
+import { PhoneUploadsCard } from "../components/connections";
 
 export default function DashboardPage() {
   const { data } = useQuery({ queryKey: ["dashboard"], queryFn: () => api.get<Dashboard>("/dashboard"), refetchInterval: 10000 });
@@ -308,6 +309,7 @@ export default function DashboardPage() {
             ))}
           </div>
         </Card>
+        <div className="space-y-4">
         <Card>
           <CardHeader
             icon={<Server className="size-4.5" />}
@@ -331,6 +333,8 @@ export default function DashboardPage() {
             ))}
           </ul>
         </Card>
+        <PhoneUploadsCard />
+        </div>
       </div>
     </div>
   );
