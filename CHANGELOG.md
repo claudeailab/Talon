@@ -1,3 +1,6 @@
+## 1.0.229
+- iPhone app uploads to App Store Connect only when started by hand
+
 ## 1.0.228
 - README: Getting started in three steps; iPhone app section after the screenshots
 

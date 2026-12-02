@@ -11,7 +11,7 @@
 #   updates the notes of releases already published.
 # - pages: publishes site/ (screenshot gallery) to https://claudeailab.github.io/Talon/
 #   when the site, screenshots or logo changed.
-# - appstore: whenever ios/ changed, and by hand (Actions → CI → Run workflow → "Upload the
+# - appstore: only by hand, never by itself (Actions → CI → Run workflow → "Upload the
 #   iPhone app to App Store Connect", which does nothing else): signs the app with the App
 #   Store Connect API key in the repository secrets, checks it with Apple and uploads it; it
 #   then appears in TestFlight. Submitting it for review is always done by hand. See ios/APPSTORE.md.
@@ -241,9 +241,9 @@ jobs:
           gh release upload ios-app ios/Talon.ipa --clobber
 
   appstore:
-    # by hand (Run workflow, the App Store box ticked), and by itself whenever the iPhone app changed
+    # only by hand (Run workflow, the App Store box ticked): nothing goes to Apple without the owner
     needs: changes
-    if: always() && ((github.event_name == 'workflow_dispatch' && inputs.appstore) || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.ios == '1'))
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore
     runs-on: xcode-27          # GitHub's image with Xcode 27 (iOS 27 SDK)
     steps:
       - uses: actions/checkout@v7
