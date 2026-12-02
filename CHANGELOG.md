@@ -1,3 +1,7 @@
+## 1.0.241
+- Dashboard: cards fit their content again, no needless scrollbars
+- A scrollbar shows only on hover, when a card really is too small
+
 ## 1.0.240
 - Services: Connections is the WebDAV row's button; copy the address with the icon next to it
 

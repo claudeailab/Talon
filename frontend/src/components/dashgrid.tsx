@@ -80,6 +80,7 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
   const [draft, setDraft] = useState<DashLayout | null>(null);
   const [adding, setAdding] = useState(false);
   const active = useRef<string | null>(null);
+  const inner = useRef(new Map<string, HTMLDivElement>());
   const [compactor] = useState(() => pushDown(active));
   const visible = (l: DashLayout) => l.items.filter((i) => cards[i.id] != null);
 
@@ -95,7 +96,7 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
       const r = el.getBoundingClientRect();     // relative to the cards' area, not the page
       const w = Math.max(2, Math.min(COLS, Math.round((r.width + GAP) / (col + GAP))));
       const x = Math.max(0, Math.min(COLS - w, Math.round((r.left - at.left) / (col + GAP))));
-      return { ...it, x, w, y: Math.round((r.top - at.top) / ROW_UNIT), h: Math.max(3, Math.round((r.height + GAP) / ROW_UNIT)) };
+      return { ...it, x, w, y: Math.round((r.top - at.top) / ROW_UNIT), h: Math.max(3, Math.ceil((r.height + GAP) / ROW_UNIT - 0.05)) }; // up: a card always fits
     });
     let bottom = bottomOf(items);
     const placed = items.map((it) => {
@@ -158,6 +159,28 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
     return () => window.removeEventListener("keydown", key);
   }, [editing]);
 
+  // A saved card a little shorter than its content (heights used to be rounded down) grows
+  // by the row or two it needs, once, so no card shows a scrollbar it does not need.
+  const showingPlaced = !editing && xl && isPlaced(layout);
+  useEffect(() => {
+    if (!showingPlaced) return;
+    const t = setTimeout(() => {
+      let grown = false;
+      const items = layout.items.map((it) => {
+        const el = inner.current.get(it.id)?.firstElementChild as HTMLElement | null;
+        if (!el || it.h == null) return it;
+        const over = el.scrollHeight - el.clientHeight;
+        if (over <= 1 || over > ROW_UNIT * 2) return it;
+        grown = true;
+        return { ...it, h: it.h + Math.ceil(over / ROW_UNIT) };
+      });
+      if (!grown) return;
+      const packed = pushDown({ current: null }).compact(items.map((i) => ({ i: i.id, x: i.x!, y: i.y!, w: i.w, h: i.h! })), COLS);
+      void saveDashLayout(qc, { ...layout, items: items.map((i) => ({ ...i, y: packed.find((p) => p.i === i.id)?.y ?? i.y })) });
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [showingPlaced, layout, width]);
+
   // ---------------------------------------------------------------- free grid (editing, or a placed layout on a wide screen)
   const free = editing ? draft : xl && isPlaced(layout) ? layout : null;
   if (free) {
@@ -188,8 +211,13 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
               {visible(free).map((it) => (
                 <div key={it.id} className={cx("group/card relative", editing && "cursor-grab select-none active:cursor-grabbing")}>
                   <div
+                    ref={(el) => {
+                      if (el) inner.current.set(it.id, el);
+                      else inner.current.delete(it.id);
+                    }}
                     className={cx(
-                      "h-full [&>*]:h-full [&>*]:overflow-y-auto [&>*]:[scrollbar-width:thin]",
+                      // a scrollbar only when the content really does not fit, and only on hover
+                      "h-full [&>*]:h-full [&>*]:overflow-hidden [&>*]:[scrollbar-width:thin] hover:[&>*]:overflow-y-auto",
                       editing && "pointer-events-none rounded-2xl outline-[1.5px] -outline-offset-1 outline-brand-400/50 outline-dashed",
                     )}
                   >
