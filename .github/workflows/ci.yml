@@ -1,6 +1,8 @@
 # One run per commit on main (a single workflow, so a push never starts two runs):
-# - changes: what the commit touched; Talon (everything outside ios/) and/or the iPhone app.
-# - test → release → pages: Talon, only when Talon changed.
+# - changes: what the commit touched: the Talon software, the website and/or the iPhone app.
+#   Text only (README and other *.md, site/, docs/, ios/*.md) is not a Talon change: no tests,
+#   no release, so installed NAS systems see no update; the website is still published.
+# - test → release: Talon, only when the Talon software changed.
 # - ios: builds the iPhone app on a Mac, only when ios/ changed, and publishes an unsigned
 #   Talon.ipa (sideloading) on the "ios-app" pre-release:
 #   https://github.com/claudeailab/Talon/releases/download/ios-app/Talon.ipa
@@ -9,8 +11,8 @@
 #   is new. Installed Talon systems offer it in Settings → Update. Notes come from
 #   CHANGELOG.md (.github/scripts/release_notes.py); editing CHANGELOG.md also
 #   updates the notes of releases already published.
-# - pages: publishes site/ (screenshot gallery) to https://claudeailab.github.io/Talon/
-#   when the site, screenshots or logo changed.
+# - pages: publishes site/ to https://claudeailab.github.io/Talon/ when the site, screenshots
+#   or logo changed (after the tests, when those ran too).
 # - appstore: only by hand, never by itself (Actions → CI → Run workflow → "Upload the
 #   iPhone app to App Store Connect", which does nothing else): signs the app with the App
 #   Store Connect API key in the repository secrets, checks it with Apple and uploads it; it
@@ -41,6 +43,7 @@ jobs:
     outputs:
       talon: ${{ steps.what.outputs.talon }}
       ios: ${{ steps.what.outputs.ios }}
+      site: ${{ steps.what.outputs.site }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -59,9 +62,11 @@ jobs:
           echo "$files"
           if [ "$APPSTORE" = true ]; then exit 0; fi              # the App Store upload only
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then   # a manual run builds everything
-            echo "talon=1" >> "$GITHUB_OUTPUT"; echo "ios=1" >> "$GITHUB_OUTPUT"; exit 0
+            echo "talon=1" >> "$GITHUB_OUTPUT"; echo "ios=1" >> "$GITHUB_OUTPUT"; echo "site=1" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if echo "$files" | grep -qvE '^ios/'; then echo "talon=1" >> "$GITHUB_OUTPUT"; fi
+          # the Talon software: anything except text and the website (and ios/, built below)
+          if echo "$files" | grep -qvE '^(ios/|site/|docs/|[^/]+\.md$|LICENSE$)'; then echo "talon=1" >> "$GITHUB_OUTPUT"; fi
+          if echo "$files" | grep -qE '^(site/|docs/screenshots/|docs/logo\.svg$|docs/app-store-badge\.svg$|frontend/public/guide/|\.github/workflows/ci\.yml$)'; then echo "site=1" >> "$GITHUB_OUTPUT"; fi
           if echo "$files" | grep -E '^ios/' | grep -qvE '\.md$'; then echo "ios=1" >> "$GITHUB_OUTPUT"; fi   # ios/*.md alone: no macOS build
 
   test:
@@ -70,7 +75,6 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
-      site: ${{ steps.site.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -78,15 +82,6 @@ jobs:
           fetch-depth: 0
       - id: sha
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Did the website change?
-        id: site
-        env:
-          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
-        run: |
-          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
-             || git diff --name-only "$BEFORE" HEAD | grep -qE '^(site/|docs/screenshots/|docs/logo\.svg$|docs/app-store-badge\.svg$|frontend/public/guide/|\.github/workflows/ci\.yml$)'; then
-            echo "changed=1" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/setup-python@v7
         with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements.txt }
       - uses: actions/setup-node@v7
@@ -159,8 +154,9 @@ jobs:
           fi
 
   pages:
-    needs: test
-    if: needs.test.outputs.site == '1'
+    needs: [changes, test]
+    # after the tests when they ran; text-only changes skip them
+    if: always() && needs.changes.outputs.site == '1' && needs.test.result != 'failure' && needs.test.result != 'cancelled'
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -171,7 +167,7 @@ jobs:
       url: ${{ steps.first.outputs.page_url || steps.second.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-        with: { ref: "${{ needs.test.outputs.sha }}" }
+        with: { ref: "${{ needs.test.outputs.sha || github.sha }}" }
       - uses: actions/configure-pages@v6
       - name: Build site
         run: |

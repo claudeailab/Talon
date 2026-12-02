@@ -6,11 +6,12 @@
   `main`, push `main`, then delete that branch locally and on `origin`.
 - After every push, delete **all** leftover non-`main` branches on `origin` (including ones from
   other sessions) once their commits are contained in `main`.
-- Raise `__version__` in `backend/talon/__init__.py` with **every** change to Talon (patch bump,
-  e.g. 1.0.1 → 1.0.2), so each change is published as a release. Changes that only touch the
-  iPhone app (`ios/`) do **not** bump Talon's version or CHANGELOG.md. There is a single
-  workflow (`ci.yml`, one run per push): it tests/releases Talon only when files outside `ios/`
-  changed, and builds the iPhone app (job `ios`) only when code in `ios/` changed (not `*.md`).
+- Raise `__version__` in `backend/talon/__init__.py` with every change to the Talon **software**
+  (patch bump, e.g. 1.0.1 → 1.0.2), so it is published as a release. Text and website only
+  (README and other `*.md`, `site/`, `docs/`) and the iPhone app (`ios/`) do **not** bump Talon's
+  version or CHANGELOG.md: installed NAS systems must not get an update for them. There is a single
+  workflow (`ci.yml`, one run per push): it tests/releases Talon only when the software changed,
+  publishes the website when `site/` or its images changed, and builds the iPhone app (job `ios`) only when code in `ios/` changed (not `*.md`).
   The App Store upload (job `appstore`) runs only when started by hand: never send anything to
   Apple (uploads, submissions) without asking the owner first. Never add a second
   workflow that runs on push. Keep GitHub Actions runs few (the owner's
@@ -25,7 +26,7 @@
 - If anything in `frontend/` changed: `cd frontend && npm run build` and commit `backend/talon/web/`
   and `site/guide.json` (the website's Documentation page, generated from the in-app guide)
   (the installer ships the pre-built UI; CI fails if it is stale).
-- Raise `__version__` in `backend/talon/__init__.py` (see above). On push to `main` the single
+- Raise `__version__` in `backend/talon/__init__.py` when the software changed (see above). On push to `main` the single
   CI workflow tests, then releases it and publishes the website, only if the tests pass.
   Do not start it manually.
 
