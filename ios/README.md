@@ -1,6 +1,9 @@
-# Talon for iPhone
+# Talon NAS for iPhone
 
 Browse the files on your Talon NAS and back up your camera roll to it.
+
+**Get it on the App Store:** <https://apps.apple.com/app/id6840921489>. Browsing, opening, sharing and uploading files are free;
+**Talon Pro** (0.99 USD a month) adds automatic camera roll backup.
 
 - **Files:** the shared folders you may open, their folders and files. Tap a file to
   preview it (photos, videos, PDFs, documents) and share it. Upload files and photos,
@@ -8,7 +11,9 @@ Browse the files on your Talon NAS and back up your camera roll to it.
 - **Photos:** backs up the camera roll to a folder you choose (administrators: any
   folder on a volume, listed as **Volume <name>**; others: a shared folder), sorted into
   `<folder>/<year>/<month>/` (the month written like the NAS's date format, e.g. `2026/11-2026`), as the original files with their original dates.
-  Each photo is uploaded once. Optionally videos too, and new photos each time the app opens.
+  Each photo is uploaded once. **Backup Pictures** and **Backup Videos** choose what is sent;
+  **Backup Automatically** sends new ones each time the app opens and in the background.
+- **Recently deleted** (bin button in Files): restore what you deleted, for 30 days.
 
 It talks to Talon over WebDAV (`https://<nas>/dav/`) with a Talon user name and
 password, so each user sees exactly the shared folders they may open, read-only or
@@ -19,9 +24,9 @@ when you connect for the first time.
 
 ## App Store
 
-In the App Store version, photo backup needs **Talon Pro** (0.99 USD a month); browsing is free. The sideloaded build below has it unlocked.
+The App Store version is the normal way to install it. The sideloaded build below has Talon Pro unlocked, for testing.
 
-To publish it on the App Store (built, signed and uploaded by GitHub, no Mac needed), follow [APPSTORE.md](APPSTORE.md).
+Publishing and new versions (built, signed and uploaded by GitHub, no Mac needed): [APPSTORE.md](APPSTORE.md).
 
 ## Install it from Windows (sideloading)
 

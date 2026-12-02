@@ -679,11 +679,11 @@
     ]
    },
    {
-    "id": "iphone",
+    "id": "iphone-app",
     "title": "iPhone app",
     "blocks": [
      {
-      "p": "The Talon app for iPhone browses your shared folders and backs up your camera roll to the NAS, over WebDAV. Its source is in the **ios** folder of the Talon project on GitHub; install it on your iPhone from a Mac with Xcode (see the README there)."
+      "p": "**Talon NAS** for iPhone browses your shared folders and backs up your camera roll to the NAS, over WebDAV. Get it free on the [App Store](https://apps.apple.com/app/id6840921489); automatic photo backup needs **Talon Pro**, a monthly subscription."
      },
      {
       "steps": [
@@ -692,7 +692,7 @@
        "The first time, the app shows the fingerprint of Talon's certificate. Check that it matches **Certificate fingerprint** under [Settings → Network](/settings?tab=network), then tap **Trust**.",
        "**Files**: open the shared folders (pictures show a small preview), preview and share files, upload files and photos, create folders, swipe to delete. Pull down for the search bar: it finds files and folders by name in the folder you are in and everything below it (at the top: everything you may open).",
        "**Recently deleted** (the bin button at the top of Files, with a count when something is in it): what you deleted from the app, Windows or macOS, kept for 30 days. Swipe left to **Restore** it where it was or **Delete** it for good; **Select** handles several at once. Right after a delete, **Undo** puts it back. Administrators see everything that was deleted.",
-       "**Photos**: in the App Store version, photo backup needs **Talon Pro**, a monthly subscription (browsing files is free). Choose a folder, then **Back up now**. **Back up new photos when the app opens** sends new photos by itself each time you open the app. Administrators can choose any folder on a volume (listed as **Volume <name>**), others a folder in a shared folder they may change. Photos go into a folder per year and month (the month written like **Settings → General → Format**, e.g. 2026/11-2026), as the original files with their dates; each photo is uploaded once. Turn on **Back up when the app opens** to send new photos each time."
+       "**Photos** (Talon Pro; browsing files is free): choose a **Folder**, then **Back up now**. **Backup Pictures** and **Backup Videos** choose what is sent; **Backup Automatically** sends new photos and videos each time you open the app, and in the background when iOS allows it. Administrators can choose any folder on a volume (listed as **Volume <name>**), others a folder in a shared folder they may change. Photos go into a folder per year and month (the month written like **Settings → General → Format**, e.g. 2026/11-2026), as the original files with their dates; each photo is uploaded once."
       ]
      },
      {

@@ -353,6 +353,8 @@ function Inline({ text, onTopic }: { text: string; onTopic: (id: string) => void
       out.push(
         topic ? (
           <a key={m.index} href={href} className={cls} onClick={(e) => { e.preventDefault(); onTopic(topic); }}>{m[2]}</a>
+        ) : /^https?:/.test(href) ? (
+          <a key={m.index} href={href} className={cls} target="_blank" rel="noopener noreferrer">{m[2]}</a>
         ) : (
           <a key={m.index} href={href} className={cls} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); navigate(href); }}>{m[2]}</a>
         ),

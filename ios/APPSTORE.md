@@ -1,7 +1,9 @@
 # Publishing Talon on the App Store
 
+**Status:** Talon NAS 1.0 is live since 2 December 2026: <https://apps.apple.com/app/id6840921489> (app ID 6840921489).
+
 GitHub builds, signs and uploads the app; no Mac is needed. You do the Apple account
-steps once, in a browser. Then each upload is one click.
+steps once, in a browser. Nothing is sent to Apple unless the owner asks for it.
 
 ## 1. Join the Apple Developer Program (once)
 
@@ -48,7 +50,7 @@ Add four secrets on GitHub: <https://github.com/claudeailab/Talon/settings/secre
 
 ## 4. Upload a build (each time)
 
-Every change to the app (ios/) is uploaded by itself after Apple's validation passes. To upload by hand:
+Nothing is uploaded by itself: a push to ios/ only builds the sideloaded IPA. Only when the owner says so, start the upload:
 
 <https://github.com/claudeailab/Talon/actions/workflows/ci.yml> → **Run workflow** → tick
 **Upload the iPhone app to App Store Connect** → **Run workflow**. About 10 minutes.
@@ -103,13 +105,15 @@ Requires a computer running Talon with WebDAV turned on (Services → WebDAV). G
 **App Privacy** (left menu): **Data Not Collected**. The app talks only to the user's
 own NAS.
 
-**Screenshots**: iPhone 6.9" (1320 × 2868) or 6.5" (1284 × 2778), 3 to 10 of them. Take
-screenshots on your iPhone (Files, a folder with picture previews, Photos backup,
-Recently deleted) and send them to Claude: they will be resized to the size Apple wants.
+**Screenshots**: Apple requires the **iPhone 6.3"** size (1206 × 2622 or 1179 × 2556, no
+transparency); 6.9" and 6.5" are optional. 3 to 10 of them. Take screenshots on your iPhone
+(Files, a folder with picture previews, Photos backup, Recently deleted) and send them to
+Claude: they will be resized to the size Apple wants. The 1.0 set is in
+`docs/screenshots/iphone-*.png` (half size).
 
 ## Subscription (Talon Pro)
 
-Group **Talon Pro**, subscription **Talon Pro Monthly**, product ID `io.github.claudeailab.talon.pro.monthly`, 1 month, 0.99 USD. It unlocks photo backup in the app (Photos tab). Its **Review Information** needs a screenshot of the Talon Pro screen (Photos tab of a TestFlight build). Submit it together with the first app version. The sideloaded build has Talon Pro unlocked (no App Store there).
+Group **Talon Pro**, subscription **Talon Pro Monthly**, product ID `io.github.claudeailab.talon.pro.monthly`, 1 month, 0.99 USD. It unlocks photo backup in the app (Photos tab). Its **Review Information** needs a screenshot of the Talon Pro screen (Photos tab of a TestFlight build). The first subscription is reviewed together with an app version: on its page click **Add for Review**, also add the **Talon Pro** group, then add the app version to the same draft submission (done for 1.0). The sideloaded build has Talon Pro unlocked (no App Store there).
 
 ## 6. Review access (important)
 
@@ -119,28 +123,62 @@ your NAS just for them:
 1. Talon → **Users & Groups** → **Add user**: `appreview`, a strong password.
 2. **Shared Folders** → **New share** `Review`, give `appreview` **Read & write**; put a
    few sample photos and a PDF in it.
-3. Make sure the NAS is reachable from the internet (your Cloudflare Tunnel address)
-   and **WebDAV** is on. If the address is behind Cloudflare Access, add a bypass for
-   `/dav` or the reviewers cannot sign in.
+3. Make sure the NAS is reachable from the internet (your tunnel address) and **WebDAV**
+   is on. If the address is behind a sign-in page (e.g. Cloudflare Access), let `/dav`
+   through without it, or the reviewers cannot sign in.
 
-In App Store Connect → **App Review Information**: sign-in required → user name
-`appreview` and its password, and in **Notes**:
+In App Store Connect → the version page → **App Review Information**: sign-in required →
+user name `appreview` and its password. Apple asked for 1.0 (guideline 2.1, information
+needed) for a **screen recording** on a real iPhone that starts at app launch and shows the
+sign-in, the files and Talon Pro; attach it under **Attachment** and link it in **Notes**:
 
 ```
-Talon is a companion app for a self-hosted NAS (open source: https://github.com/claudeailab/Talon). It needs the address of a Talon server; please use:
+1. SCREEN RECORDING (iPhone, latest iOS; starts at app launch, shows sign-in, files and the paid Talon Pro feature):
+<link to a screen recording, also attached under Attachment>
 
-Server: https://<your Cloudflare address>
-User: appreview / Password: (above)
+2. PURPOSE AND AUDIENCE
+Talon NAS is the iPhone companion for Talon, free open-source NAS software (https://github.com/claudeailab/Talon) that people install on their own Raspberry Pi or Linux computer at home. It is for people who keep their files and photos on their own home server instead of a cloud service. The app lets them browse, open, share, upload, search and restore their files from anywhere, and back up their camera roll to their own NAS (Talon Pro).
 
-On first launch enter the server address, then the user name and password. Files tab: browse, preview, upload, search, delete and restore from Recently deleted (bin button). Photos tab: choose the folder "Review" and tap Back up now.
+3. HOW TO TEST
+Server: https://<your NAS address>
+User: appreview / Password: (in the sign-in fields above)
+- Launch the app, enter the server address, then the user name and password.
+- Files tab: open the folder Review (sample image and PDF), open files, search, upload with +, swipe left to delete, open the bin button (Recently deleted) to restore.
+- Photos tab: Talon Pro (auto-renewable subscription, 1 month) unlocks camera roll backup. Subscribe with a sandbox account, choose the folder Review, tap Back up now.
+Accounts are created by the NAS owner in the Talon web interface; the app has no sign-up, so there is no in-app account creation or deletion. There is no user-generated content shared with other users: each user only sees files on their own NAS.
+
+4. EXTERNAL SERVICES
+None of ours. The app only talks to the user's own NAS (WebDAV over HTTPS). Payments use Apple In-App Purchase (StoreKit). No analytics, no ads, no AI services, no third-party login.
+
+5. REGIONS
+The app works the same in all regions. It has no AI-generated content and no messaging.
+
+6. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
+Not applicable. The app shows only the user's own files.
 
 NSAllowsArbitraryLoads is set because users connect to their own NAS on their home network, which often has a self-signed certificate; the app shows its SHA-256 fingerprint and only accepts it after the user confirms.
 ```
 
 Contact information: your name, email and phone (only Apple sees them).
 
-## 7. Submit
+## 7. Before the first submission (once)
 
-Pick the build under **Build**, **Save**, **Add for Review** → **Submit**. Review usually
-takes 1–3 days. If Apple asks something, the answer is in App Store Connect →
-**App Review** (you also get an email).
+- **App Information → Content Rights:** No, it does not contain, show or access third-party content.
+- **App Privacy → Privacy Policy:** `https://claudeailab.github.io/Talon/privacy.html`.
+- **App Compliance** (China mainland): **No** to AI-generated content and **No** to Security Assessment.
+- **Business:** Paid Apps agreement, bank account and tax forms **Active**; **DAC7**: no personal services.
+
+## 8. Submit
+
+The submission must hold the app version, and with a first subscription also the
+subscription and its group (see above). Then **Submit for Review**: always the owner's own
+click. Apple reviews half of all submissions within 24 hours, 90% within 48 hours. Questions
+from Apple appear under **App Review** (you also get an email); after changing Notes, use
+**Update Review** on the version page and **Resubmit to App Review** on the submission page.
+
+## Next versions
+
+1. Raise `MARKETING_VERSION` in `ios/project.yml` (e.g. 1.1); the build number comes from CI.
+2. Push the change, then (when the owner says so) start the upload (step 4).
+3. App Store Connect → **+** next to iOS App → the new version: **What's New**, pick the build,
+   **Add for Review** → **Submit for Review** (the owner's click).

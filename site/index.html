@@ -64,6 +64,8 @@
   .iphone li { display: flex; gap: 12px; align-items: flex-start; color: var(--muted); font-size: 15.5px; }
   .iphone li b { color: var(--fg); }
   .tick { flex-shrink: 0; width: 22px; height: 22px; margin-top: 1px; border-radius: 7px; background: var(--brand-soft); color: var(--link); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+  .companion { margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid var(--brand); background: var(--brand-soft); border-radius: 0 10px 10px 0; color: var(--muted); font-size: 14.5px; }
+  .companion b { color: var(--fg); }
   .get { display: flex; align-items: center; gap: 16px; margin-top: 28px; }
   .get .note { color: var(--soft); font-size: 13.5px; line-height: 1.4; }
   .phones { position: relative; height: 600px; }
@@ -106,7 +108,7 @@
 
 <div class="hero">
   <div class="wrap">
-    <a class="badge" href="#iphone">New · <b>Talon for iPhone</b> is on the App Store →</a>
+    <a class="badge" href="#iphone">New · the <b>iPhone app</b> for your Talon NAS →</a>
     <h1>Turn any Debian or Ubuntu computer into a NAS</h1>
     <p class="sub">RAID, shared folders, users, OneDrive backup and alerts, managed from your browser or your phone.</p>
     <div class="install">
@@ -117,7 +119,6 @@
     <div class="actions">
       <a class="btn" href="docs.html">Read the guide</a>
       <a class="btn" href="screenshots.html">See screenshots</a>
-      <a class="store" href="https://apps.apple.com/app/id6840921489"><img src="app-store-badge.svg" alt="Download on the App Store"></a>
     </div>
   </div>
   <img class="hero-shot" src="screenshots/dashboard-dark.png" alt="The Talon dashboard">
@@ -148,9 +149,10 @@
 <section id="iphone" class="alt">
   <div class="wrap iphone">
     <div>
-      <div class="eyebrow">Talon for iPhone</div>
+      <div class="eyebrow">Talon NAS for iPhone</div>
       <h2>Your NAS in your pocket</h2>
       <p class="lead">Your files at home and away, straight from your own NAS. No account with us, no cloud, no tracking.</p>
+      <p class="companion">A companion for your Talon NAS: it needs a computer running Talon. Turn on <b>Services → WebDAV</b> in Talon, install the app and sign in.</p>
       <ul>
         <li><span class="tick">✓</span><span><b>Browse and preview</b> your shared folders, with picture previews</span></li>
         <li><span class="tick">✓</span><span><b>Open, share and upload</b> photos, videos, PDFs and documents</span></li>
@@ -160,7 +162,7 @@
       </ul>
       <div class="get">
         <a class="store" href="https://apps.apple.com/app/id6840921489"><img src="app-store-badge.svg" alt="Download on the App Store"></a>
-        <span class="note">Free. Talon Pro, for automatic<br>photo backup, is $0.99 a month.</span>
+        <span class="note">Free. Talon Pro, for automatic camera<br>roll backup, is $0.99 a month.</span>
       </div>
     </div>
     <div class="phones">
@@ -226,7 +228,7 @@
 <footer class="foot">
   <div class="wrap">
     <span>Talon · MIT licensed</span>
-    <nav><a href="#features">Features</a><a href="screenshots.html">Screenshots</a><a href="docs.html">Documentation</a><a href="https://github.com/claudeailab/Talon/releases">Releases</a><a href="privacy.html">Privacy</a><a href="https://github.com/claudeailab/Talon">GitHub</a></nav>
+    <nav><a href="#features">Features</a><a href="#iphone">iPhone app</a><a href="screenshots.html">Screenshots</a><a href="docs.html">Documentation</a><a href="https://github.com/claudeailab/Talon/releases">Releases</a><a href="privacy.html">Privacy</a><a href="https://github.com/claudeailab/Talon">GitHub</a></nav>
   </div>
 </footer>
 
