@@ -1,3 +1,6 @@
+## 1.0.231
+- README: iPhone step mentions WebDAV again
+
 ## 1.0.230
 - README: shorter iPhone step
 
