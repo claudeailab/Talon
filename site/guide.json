@@ -107,8 +107,12 @@
        "**Storage**: each volume with its free space, each RAID array with its health and disks, each backup disk with its last backup and how full it is (as of its last backup when it is unplugged) and, when turned on, OneDrive.",
        "**System**: model, operating system, kernel, processor, memory, uptime, network addresses, and the number of shared folders and users.",
        "**Disks**: every disk with its health and temperature.",
-       "**Services**: which network services are running."
+       "**Services**: which network services are running.",
+       "**Phone uploads** (while WebDAV is on): who is sending files to the NAS right now."
       ]
+     },
+     {
+      "p": "**Arrange the cards**: click **···** next to **Dashboard** in the menu, then **Customize dashboard**. Drag a card to move it; the others glide aside. Drag its bottom-right corner to make it wider or narrower (pull it past the edge for full width). **✕** hides a card; **Add card** or the **···** menu brings it back. **Done** saves the layout for your user, on the NAS, so it follows you to every browser; **Cancel** or Esc leaves it as it was, and **Reset to default** in the **···** menu restores the original. On narrow screens the cards keep your order and stack."
      },
      {
       "p": "Issues appear in the **bell** next to the Talon logo, with a red count. Each one shows since when it exists and a button that takes you to the fix, for example **Install** or **Replace disk**."

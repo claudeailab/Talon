@@ -482,3 +482,14 @@ def test_share_an_existing_folder_inside_a_volume(client):
     assert client.post("/api/shares", json={"name": "Pics", "volume": "tank", "folder": "Family/Photos"}).status_code == 400
     assert client.post("/api/shares", json={"name": "Up", "volume": "tank", "folder": "../etc"}).status_code == 400
     assert client.post("/api/shares", json={"name": "Hid", "volume": "tank", "folder": ".recycle"}).status_code == 400
+
+
+def test_dashboard_layout_is_saved_per_user(client):
+    assert client.get("/api/prefs/dashboard").json() is None
+    body = {"items": [{"id": "disks", "w": 12}, {"id": "cpu", "w": 1}, {"id": "", "w": 4}], "hidden": ["uploads"]}
+    r = client.put("/api/prefs/dashboard", json=body)
+    assert r.status_code == 200
+    saved = client.get("/api/prefs/dashboard").json()
+    assert saved == {"items": [{"id": "disks", "w": 12}, {"id": "cpu", "w": 3}], "hidden": ["uploads"]}
+    assert client.put("/api/prefs/dashboard", json={"items": None}).status_code == 200
+    assert client.get("/api/prefs/dashboard").json() is None

@@ -39,6 +39,7 @@ import type { Alert, Job, OneDriveStatus, UpdateInfo } from "./lib/types";
 import { ConfirmDialog, IconButton, Menu, MenuItem, PageLoader } from "./components/ui";
 import { useAction } from "./lib/hooks";
 import { JobDialog } from "./components/jobs";
+import { DashMenu } from "./components/dashgrid";
 import { Reconnecting, UpdateOverlay, UpdatePill } from "./components/update";
 import { RestartOverlay, restartNas } from "./components/restart";
 import Login from "./pages/Login";
@@ -344,7 +345,7 @@ function Shell({ me }: { me: Me }) {
             <div className="space-y-0.5">
               {s.items.filter((i) => visible(i.to)).map((i) => {
                 const active = i.to === path;
-                return (
+                const link = (
                   <Link
                     key={i.to}
                     to={i.to}
@@ -359,6 +360,16 @@ function Shell({ me }: { me: Me }) {
                     <i.icon className={cx("size-[18px]", active ? "text-brand-600 dark:text-brand-400" : "text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300")} />
                     {i.label}
                   </Link>
+                );
+                if (i.to !== "/") return link;
+                // Dashboard ···: customize the cards (shown on the Dashboard, or on hover)
+                return (
+                  <div key={i.to} className="group/dash relative">
+                    {link}
+                    <div className={cx("absolute top-1/2 right-1.5 -translate-y-1/2 transition-opacity", active ? "opacity-100" : "opacity-0 group-hover/dash:opacity-100 focus-within:opacity-100")}>
+                      <DashMenu onPick={() => setMobileNav(false)} />
+                    </div>
+                  </div>
                 );
               })}
             </div>

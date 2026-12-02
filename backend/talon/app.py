@@ -95,6 +95,7 @@ class GroupIn(BaseModel):
 # None: not logged (it changes nothing, or logs in its own words).
 ACTIONS = {
     "POST /api/auth/login": ("signin", None),
+    "PUT /api/prefs/dashboard": ("settings", None),   # a personal layout: not worth a log entry
     "POST /api/auth/logout": ("signin", "Signed out"),
     "POST /api/entra/users": ("users", None),
     "PUT /api/entra/users/{oid}": ("users", None),
@@ -681,6 +682,31 @@ def create_app(cfg, platform) -> FastAPI:
     def services(_u: str = Depends(current_user)):
         return platform.services() + [nas.cloud.service_info(), webdav.service_info(), nas.antivirus.service_info(),
                                       nas.ramlog.service_info()]
+
+    # ------------------------------------------------------------ personal dashboard layout
+    @app.get("/api/prefs/dashboard")
+    def dashboard_layout_get(user: str = Depends(current_user)):
+        return ((nas.state.get("prefs") or {}).get(user) or {}).get("dashboard")
+
+    @app.put("/api/prefs/dashboard")
+    def dashboard_layout_put(body: dict, user: str = Depends(current_user)):
+        """Card order, widths (3-12 of 12 columns) and hidden cards; null resets to the default."""
+        layout = None
+        if body.get("items") is not None:
+            ok_id = lambda x: isinstance(x, str) and 0 < len(x) <= 32
+            items = [{"id": i["id"], "w": max(3, min(12, int(i.get("w", 4))))}
+                     for i in body.get("items") or [] if isinstance(i, dict) and ok_id(i.get("id"))][:50]
+            hidden = [h for h in body.get("hidden") or [] if ok_id(h)][:50]
+            layout = {"items": items, "hidden": hidden}
+
+        def save(d):
+            prefs = d.setdefault("prefs", {}).setdefault(user, {})
+            if layout is None:
+                prefs.pop("dashboard", None)
+            else:
+                prefs["dashboard"] = layout
+        nas.state.update(save)
+        return {"ok": True, "layout": layout}
 
     @app.get("/api/webdav/connections")
     def webdav_connections(_u: str = Depends(current_user)):

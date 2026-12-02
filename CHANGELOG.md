@@ -1,3 +1,7 @@
+## 1.0.237
+- Dashboard: arrange and resize the cards (··· next to Dashboard in the menu → Customize dashboard)
+- The layout is saved per user on the NAS; hidden cards come back from the same menu
+
 ## 1.0.236
 - Dashboard: Phone uploads shows who is sending files to the NAS right now
 - Services → WebDAV → Connections: everyone who used WebDAV in the last day
