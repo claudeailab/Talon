@@ -15,6 +15,7 @@
   @media (max-width:700px) { .grid { grid-template-columns:1fr; } h1 { font-size:28px; } }
   .shot { margin:0; padding:0; border:0; background:none; text-align:left; color:inherit; cursor:zoom-in; font:inherit; }
   .shot img { display:block; width:100%; aspect-ratio:16/10; object-fit:cover; object-position:top left; border-radius:14px; border:1px solid var(--line); transition:transform .15s, box-shadow .15s; }
+  .shot.phone img { object-fit:contain; object-position:center; background:#000; }
   .shot:hover img, .shot:focus-visible img { transform:translateY(-2px); box-shadow:0 12px 32px -12px rgba(0,0,0,.35); }
   .shot span { display:block; margin-top:8px; font-size:14px; font-weight:600; }
   /* viewer */
@@ -92,12 +93,15 @@
     ["notifications", "Thresholds"],
     ["documentation", "Built-in documentation"],
     ["dashboard-dark", "Dark mode"],
+    ["iphone-files", "iPhone app: files"],
+    ["iphone-photos", "iPhone app: photo backup"],
+    ["iphone-deleted", "iPhone app: recently deleted"],
   ];
   const $ = (id) => document.getElementById(id);
   const grid = $("grid"), viewer = $("viewer"), big = $("big");
   SHOTS.forEach(([id, caption], i) => {
     const b = document.createElement("button");
-    b.className = "shot";
+    b.className = id.startsWith("iphone-") ? "shot phone" : "shot";
     b.innerHTML = `<img src="screenshots/${id}.png" alt="${caption}" loading="lazy"><span>${caption}</span>`;
     b.onclick = () => { location.hash = id; };
     grid.appendChild(b);

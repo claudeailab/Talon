@@ -1,3 +1,6 @@
+## 1.0.227
+- iPhone app screenshots in the website gallery; they open there from the home page and README
+
 ## 1.0.226
 - Talon for iPhone is on the App Store: link and screenshots on the website and README
 - README: shorter screenshot section

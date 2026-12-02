@@ -42,9 +42,9 @@ https://<nas-ip>/
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/iphone-files.png" width="180" alt="Files">&nbsp;
-  <img src="docs/screenshots/iphone-photos.png" width="180" alt="Photo backup">&nbsp;
-  <img src="docs/screenshots/iphone-deleted.png" width="180" alt="Recently deleted">
+  <a href="https://claudeailab.github.io/Talon/screenshots.html#iphone-files"><img src="docs/screenshots/iphone-files.png" width="180" alt="Files"></a>&nbsp;
+  <a href="https://claudeailab.github.io/Talon/screenshots.html#iphone-photos"><img src="docs/screenshots/iphone-photos.png" width="180" alt="Photo backup"></a>&nbsp;
+  <a href="https://claudeailab.github.io/Talon/screenshots.html#iphone-deleted"><img src="docs/screenshots/iphone-deleted.png" width="180" alt="Recently deleted"></a>
 </p>
 
 Needs WebDAV turned on in Talon (**Services → WebDAV**).
