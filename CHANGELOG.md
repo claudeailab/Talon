@@ -1,3 +1,6 @@
+## 1.0.235
+- README: step 2 links to the guide in its title
+
 ## 1.0.234
 - README: shorter Getting started
 
