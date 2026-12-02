@@ -1,3 +1,6 @@
+## 1.0.233
+- README: shorter step 2
+
 ## 1.0.232
 - Guide: iPhone app from the App Store, current backup options; links to websites open in a new tab
 - Website: server first, iPhone app as a companion; privacy policy updated for Talon Pro and sign-in pages

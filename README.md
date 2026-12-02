@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/claudeailab/Talon/main/install.sh |
 https://<nas-ip>/
 ```
 
-Sign in, then create your storage (RAID, volumes), shared folders and users. The built-in guide walks you through each step ([read it online](https://claudeailab.github.io/Talon/docs.html)).
+Sign in, then create your storage (RAID, volumes), shared folders and users ([Guide](https://claudeailab.github.io/Talon/docs.html)).
 
 ### 3. Optional: add your iPhone
 
