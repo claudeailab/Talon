@@ -1,358 +1,294 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import ReactGridLayout, { useContainerWidth, verticalCompactor, type Compactor, type Layout, type LayoutItem } from "react-grid-layout";
+import "react-grid-layout/css/styles.css";
 import { MoreHorizontal, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { cx } from "../lib/format";
-import { cardName, DEFAULT_LAYOUT, saveDashLayout, setDashEditing, useDashLayout, type DashItem, type DashLayout } from "../lib/dashlayout";
+import {
+  cardName,
+  DEFAULT_LAYOUT,
+  GAP,
+  isPlaced,
+  ROW_H,
+  ROW_UNIT,
+  saveDashLayout,
+  setDashEditing,
+  useDashLayout,
+  type DashItem,
+  type DashLayout,
+} from "../lib/dashlayout";
 import { navigate } from "../lib/router";
 import { Button, Menu, MenuItem, MenuSeparator } from "./ui";
 
 /*
- * The Dashboard's cards on a 12-column grid. Normally just the cards; in edit mode
- * (Dashboard ··· → Customize dashboard) every card can be dragged to a new place and
- * resized from its corner, snapping to the columns. Cards keep their natural height.
- *
- * Smoothness: the dragged card is a copy that follows the pointer with a GPU transform
- * (no React render per pointer move); when the order or a width changes, every card that
- * moved glides from its old place to the new one (FLIP), and on drop the copy glides into
- * its slot. Positions use offsetLeft/Top, which ignore running animations, so a card that
- * is still gliding never confuses where the pointer is.
+ * The Dashboard's cards. Until someone customizes it, the cards simply flow on a
+ * 12-column grid with their natural height. Customize turns what is on screen into a free
+ * grid: every card gets a column, a row, a width and a height of its own, so a card can be
+ * put anywhere (gaps stay where you leave them), dragged, and resized from its right edge,
+ * bottom edge or corner. While dragging, a highlighted box shows where the card will land
+ * and the cards in the way glide aside. On narrow screens the cards stack in the same order.
  */
 
-const GAP = 16; // gap-4
-const MIN_W = 3;
-const EASE = "cubic-bezier(.2,.8,.2,1)";
+const COLS = 12;
+/** height in rows for a card added back into a free layout */
+const ADD_H: Record<string, number> = { cpu: 9, mem: 9, net: 9, disk: 9, storage: 15, system: 14, disks: 15, services: 15, uploads: 9 };
 
-type Box = { x: number; y: number; w: number; h: number };
-
-function useWide() {
-  const q = () => ({ xl: matchMedia("(min-width: 1280px)").matches, sm: matchMedia("(min-width: 640px)").matches });
-  const [m, setM] = useState(q);
+function useXl() {
+  const q = () => matchMedia("(min-width: 1280px)").matches;
+  const [xl, setXl] = useState(q);
   useEffect(() => {
-    const on = () => setM(q());
+    const on = () => setXl(q());
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
-  return m;
+  return xl;
 }
+
+/**
+ * Free placement without overlaps: cards stay where they are put (gaps are kept) and only
+ * ever move down, below whatever they would overlap. The card being dragged or resized is
+ * placed first, so it gets the spot and the others make room under it.
+ */
+function pushDown(active: { current: string | null }): Compactor {
+  return {
+    type: null,
+    allowOverlap: false,
+    compact(layout: Layout): Layout {
+      const items = layout.map((l) => ({ ...l }));
+      const order = [...items].sort((a, b) => (a.i === active.current ? -1 : b.i === active.current ? 1 : a.y - b.y || a.x - b.x));
+      const placed: LayoutItem[] = [];
+      const hit = (a: LayoutItem, b: LayoutItem) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      for (const it of order) {
+        for (let hits = placed.filter((p) => hit(p, it)); hits.length; hits = placed.filter((p) => hit(p, it))) {
+          it.y = Math.max(...hits.map((p) => p.y + p.h));
+        }
+        placed.push(it);
+      }
+      return items;
+    },
+  };
+}
+
+const bottomOf = (items: DashItem[]) => items.reduce((m, i) => Math.max(m, (i.y ?? 0) + (i.h ?? 0)), 0);
 
 export function DashGrid({ cards, layout, editing }: { cards: Record<string, ReactNode | null>; layout: DashLayout; editing: boolean }) {
   const qc = useQueryClient();
-  const wide = useWide();
-  const [draft, setDraft] = useState<DashLayout>(layout);
-  const [drag, setDrag] = useState<{ id: string; w: number; h: number } | null>(null);
-  const [resizing, setResizing] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const grid = useRef<HTMLDivElement>(null);
+  const xl = useXl();
+  const { width, containerRef, mounted } = useContainerWidth();
+  const flow = useRef<HTMLDivElement>(null);
   const els = useRef(new Map<string, HTMLDivElement>());
-  const ghost = useRef<HTMLDivElement>(null);
-  const before = useRef<Map<string, Box> | null>(null);
+  const [draft, setDraft] = useState<DashLayout | null>(null);
+  const [adding, setAdding] = useState(false);
+  const active = useRef<string | null>(null);
+  const [compactor] = useState(() => pushDown(active));
+  const visible = (l: DashLayout) => l.items.filter((i) => cards[i.id] != null);
 
-  // outside edit mode the saved layout is shown; entering edit mode starts a draft from it
-  useEffect(() => {
-    if (!editing) setDraft(layout);
-  }, [layout, editing]);
-  const shown = editing ? draft : layout;
-  const items = shown.items.filter((i) => cards[i.id] != null);
-
-  const span = (w: number) => (wide.xl ? w : wide.sm ? (w <= 6 ? 6 : 12) : 12);
-  const boxes = () => {
-    const m = new Map<string, Box>();
-    els.current.forEach((el, id) => m.set(id, { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }));
-    return m;
-  };
-
-  /** Change the draft; the cards that move glide to their new place. */
-  const change = useCallback((fn: (d: DashLayout) => DashLayout) => {
-    before.current = boxes();
-    setDraft(fn);
-  }, []);
-
-  useLayoutEffect(() => {
-    const prev = before.current;
-    before.current = null;
-    if (!prev) return;
-    els.current.forEach((el, id) => {
-      const a = prev.get(id);
-      if (!a) {
-        el.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE });
-        return;
-      }
-      const dx = a.x - el.offsetLeft;
-      const dy = a.y - el.offsetTop;
-      const resized = Math.abs(a.w - el.offsetWidth) > 1;
-      if (!dx && !dy && !resized) return;
-      const from: Keyframe = { transform: `translate(${dx}px, ${dy}px)` };
-      const to: Keyframe = { transform: "none" };
-      if (resized) {
-        from.width = `${a.w}px`;
-        to.width = `${el.offsetWidth}px`;
-      }
-      el.animate([from, to], { duration: 240, easing: EASE });
+  /** What is on screen now, as places on the free grid (so Customize starts from it). */
+  const measure = (l: DashLayout): DashLayout => {
+    const g = flow.current;
+    if (!g) return l;
+    const col = (g.clientWidth - GAP * (COLS - 1)) / COLS;
+    const at = g.getBoundingClientRect();
+    const items = l.items.map((it) => {
+      const el = els.current.get(it.id);
+      if (!el) return it;
+      const r = el.getBoundingClientRect();     // relative to the cards' area, not the page
+      const w = Math.max(2, Math.min(COLS, Math.round((r.width + GAP) / (col + GAP))));
+      const x = Math.max(0, Math.min(COLS - w, Math.round((r.left - at.left) / (col + GAP))));
+      return { ...it, x, w, y: Math.round((r.top - at.top) / ROW_UNIT), h: Math.max(3, Math.round((r.height + GAP) / ROW_UNIT)) };
     });
-  });
-
-  // ---------------------------------------------------------------- drag to move
-  const startDrag = (e: React.PointerEvent, id: string) => {
-    if (!editing || e.button !== 0 || (e.target as HTMLElement).closest("[data-nodrag]")) return;
-    const el = els.current.get(id);
-    const g = grid.current;
-    if (!el || !g) return;
-    e.preventDefault();
-    const r = el.getBoundingClientRect();
-    const grab = { x: e.clientX - r.left, y: e.clientY - r.top };
-    const start = { x: e.clientX, y: e.clientY };
-    const order0 = draft.items;
-    let moving = false;
-    let px = e.clientX;
-    let py = e.clientY;
-    let frame = 0;
-    let lastSwap = 0;
-
-    const place = () => {
-      const gh = ghost.current;
-      if (gh) gh.style.transform = `translate(${px - grab.x}px, ${py - grab.y}px) scale(1.03) rotate(-0.6deg)`;
-    };
-    const tick = () => {
-      frame = 0;
-      place();
-      // scroll near the top or bottom edge
-      if (py < 70) window.scrollBy(0, -12);
-      else if (py > innerHeight - 70) window.scrollBy(0, 12);
-      // which card is under the pointer (in grid coordinates, ignoring running animations)
-      const gr = g.getBoundingClientRect();
-      const gx = px - gr.left;
-      const gy = py - gr.top;
-      if (performance.now() - lastSwap < 160) return;
-      for (const [other, el2] of els.current) {
-        if (other === id) continue;
-        const b = { x: el2.offsetLeft, y: el2.offsetTop, w: el2.offsetWidth, h: el2.offsetHeight };
-        if (gx < b.x || gx > b.x + b.w || gy < b.y || gy > b.y + b.h) continue;
-        const after = gx > b.x + b.w / 2;
-        setDraft((d) => {
-          const list = d.items.filter((i) => i.id !== id);
-          const me = d.items.find((i) => i.id === id)!;
-          const at = list.findIndex((i) => i.id === other) + (after ? 1 : 0);
-          const next = [...list.slice(0, at), me, ...list.slice(at)];
-          if (next.every((i, k) => i.id === d.items[k].id)) return d;
-          before.current = boxes();
-          lastSwap = performance.now();
-          return { ...d, items: next };
-        });
-        break;
-      }
-    };
-    const move = (ev: PointerEvent) => {
-      px = ev.clientX;
-      py = ev.clientY;
-      if (!moving) {
-        if (Math.hypot(px - start.x, py - start.y) < 4) return;
-        moving = true;
-        setDrag({ id, w: r.width, h: r.height });
-        document.body.style.cursor = "grabbing";
-      }
-      if (!frame) frame = requestAnimationFrame(tick);
-    };
-    const end = (cancel: boolean) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      window.removeEventListener("keydown", key);
-      cancelAnimationFrame(frame);
-      document.body.style.cursor = "";
-      if (!moving) return;
-      if (cancel) change((d) => ({ ...d, items: order0 }));
-      // the copy glides into the card's slot, then the card shows again
-      requestAnimationFrame(() => {
-        const slot = els.current.get(id)?.getBoundingClientRect();
-        const gh = ghost.current;
-        if (!slot || !gh) return setDrag(null);
-        const a = gh.animate(
-          [{ transform: gh.style.transform }, { transform: `translate(${slot.left}px, ${slot.top}px) scale(1) rotate(0deg)` }],
-          { duration: 220, easing: EASE, fill: "forwards" },
-        );
-        a.onfinish = () => setDrag(null);
-      });
-    };
-    const up = () => end(false);
-    const key = (ev: KeyboardEvent) => ev.key === "Escape" && end(true);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
-    window.addEventListener("keydown", key);
+    let bottom = bottomOf(items);
+    const placed = items.map((it) => {
+      if (it.x != null && it.y != null && it.h != null) return it;
+      const h = ADD_H[it.id] ?? 10;
+      const out = { ...it, x: 0, y: bottom, h };
+      bottom += h;
+      return out;
+    });
+    // close the gaps that rounding leaves between rows, once, so it looks exactly as before
+    const packed = verticalCompactor.compact(
+      placed.map((i) => ({ i: i.id, x: i.x!, y: i.y!, w: i.w, h: i.h! })),
+      COLS,
+    );
+    return { ...l, items: placed.map((i) => ({ ...i, y: packed.find((p) => p.i === i.id)?.y ?? i.y })) };
   };
 
-  // position the copy at once when it appears (before the first pointer move paints)
+  // Customize: a draft from what is shown; leaving edit mode drops it
   useLayoutEffect(() => {
-    if (!drag || !ghost.current) return;
-    const el = els.current.get(drag.id);
-    if (el && !ghost.current.style.transform) {
-      const r = el.getBoundingClientRect();
-      ghost.current.style.transform = `translate(${r.left}px, ${r.top}px)`;
-    }
-  }, [drag]);
+    if (editing && !draft) setDraft(isPlaced(layout) ? layout : measure(layout));
+    if (!editing && draft) setDraft(null);
+    setAdding(false);
+  }, [editing]);
 
-  // ---------------------------------------------------------------- resize from the corner
-  const startResize = (e: React.PointerEvent, item: DashItem) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const el = els.current.get(item.id);
-    const g = grid.current;
-    if (!el || !g) return;
-    const col = (g.clientWidth - GAP * 11) / 12;
-    const left = el.getBoundingClientRect().left;
-    const right = g.getBoundingClientRect().right;
-    const reach = Math.round((right - left + GAP) / (col + GAP)); // the columns left in its row
-    let last = item.w;
-    setResizing(item.id);
-    document.body.style.cursor = "nwse-resize";
-    const move = (ev: PointerEvent) => {
-      let w = Math.max(MIN_W, Math.min(12, Math.round((ev.clientX - left + GAP) / (col + GAP))));
-      if (w >= reach && ev.clientX > right - 6) w = 12; // pulled past the edge: full width, on a row of its own
-      if (w === last) return;
-      last = w;
-      change((d) => ({ ...d, items: d.items.map((i) => (i.id === item.id ? { ...i, w } : i)) }));
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      document.body.style.cursor = "";
-      setResizing(null);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
+  const toRgl = (l: DashLayout): Layout =>
+    visible(l).map((i) => ({ i: i.id, x: i.x ?? 0, y: i.y ?? 0, w: i.w, h: i.h ?? 10, minW: 2, minH: 3 }));
 
-  // ---------------------------------------------------------------- edit actions
-  const hide = (id: string) => change((d) => ({ items: d.items.filter((i) => i.id !== id), hidden: [...d.hidden, id] }));
+  const onLayout = (next: Layout) =>
+    setDraft((d) =>
+      d && {
+        ...d,
+        items: d.items.map((it) => {
+          const n = next.find((x) => x.i === it.id);
+          return n ? { ...it, x: n.x, y: n.y, w: n.w, h: n.h } : it;
+        }),
+      },
+    );
+
+  const hide = (id: string) => setDraft((d) => d && { items: d.items.filter((i) => i.id !== id), hidden: [...d.hidden, id] });
   const unhide = (id: string) => {
-    const w = DEFAULT_LAYOUT.items.find((i) => i.id === id)?.w ?? 4;
-    change((d) => ({ items: [...d.items, { id, w }], hidden: d.hidden.filter((h) => h !== id) }));
+    setDraft((d) => {
+      if (!d) return d;
+      const w = DEFAULT_LAYOUT.items.find((i) => i.id === id)?.w ?? 4;
+      return { items: [...d.items, { id, w, x: 0, y: bottomOf(d.items), h: ADD_H[id] ?? 10 }], hidden: d.hidden.filter((h) => h !== id) };
+    });
     setAdding(false);
   };
   const done = () => {
-    void saveDashLayout(qc, draft);
+    if (draft) void saveDashLayout(qc, draft);
     setDashEditing(false);
   };
-  const cancel = () => {
-    setDraft(layout);
+  const reset = () => {
+    void saveDashLayout(qc, null);
     setDashEditing(false);
   };
   useEffect(() => {
     if (!editing) return;
-    const key = (e: KeyboardEvent) => e.key === "Escape" && !drag && !adding && cancel();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(".react-draggable-dragging") && setDashEditing(false);
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  });
+  }, [editing]);
 
-  const hiddenNow = shown.hidden.filter((h) => cards[h] != null);
-  const dragged = drag ? items.find((i) => i.id === drag.id) : null;
-
-  return (
-    <>
-      <div ref={grid} className="relative grid grid-cols-12 items-start gap-4">
-        {items.map((it) => {
-          const isDrag = drag?.id === it.id;
-          return (
-            <div
-              key={it.id}
-              ref={(el) => {
-                if (el) els.current.set(it.id, el);
-                else els.current.delete(it.id);
-              }}
-              style={{ gridColumn: `span ${span(it.w)} / span ${span(it.w)}` }}
-              onPointerDown={(e) => startDrag(e, it.id)}
-              className={cx(
-                "relative min-w-0",
-                editing && "cursor-grab touch-none select-none",
-                editing && !isDrag && "rounded-2xl outline-[1.5px] -outline-offset-1 outline-brand-400/50 outline-dashed",
-                resizing === it.id && "outline-brand-500 outline-solid",
-              )}
+  // ---------------------------------------------------------------- free grid (editing, or a placed layout on a wide screen)
+  const free = editing ? draft : xl && isPlaced(layout) ? layout : null;
+  if (free) {
+    const col = (width - GAP * (COLS - 1)) / COLS;
+    const guides = editing
+      ? {
+          backgroundImage: `repeating-linear-gradient(to right, rgb(99 102 241 / .07) 0 ${col}px, transparent ${col}px ${col + GAP}px)`,
+          minHeight: (bottomOf(visible(free)) + 12) * ROW_UNIT,
+        }
+      : undefined;
+    return (
+      <>
+        <div ref={containerRef} className={cx("dashgrid -mx-0.5 rounded-2xl", editing && "editing")} style={guides}>
+          {mounted && (
+            <ReactGridLayout
+              width={width}
+              layout={toRgl(free)}
+              gridConfig={{ cols: COLS, rowHeight: ROW_H, margin: [GAP, GAP], containerPadding: [0, 0] }}
+              dragConfig={{ enabled: editing, cancel: "[data-nodrag]", threshold: 4 }}
+              resizeConfig={{ enabled: editing, handles: ["se", "e", "s"] }}
+              compactor={compactor}
+              onDragStart={(_l, item) => (active.current = item?.i ?? null)}
+              onResizeStart={(_l, item) => (active.current = item?.i ?? null)}
+              onDragStop={() => setTimeout(() => (active.current = null))}
+              onResizeStop={() => setTimeout(() => (active.current = null))}
+              onLayoutChange={editing ? onLayout : undefined}
             >
-              {isDrag ? (
-                <div className="rounded-2xl border-2 border-dashed border-brand-400/70 bg-brand-500/[0.06]" style={{ height: drag.h }} />
-              ) : (
-                <>
-                  <div className={cx(editing && "pointer-events-none")}>{cards[it.id]}</div>
+              {visible(free).map((it) => (
+                <div key={it.id} className={cx("group/card relative", editing && "cursor-grab select-none active:cursor-grabbing")}>
+                  <div
+                    className={cx(
+                      "h-full [&>*]:h-full [&>*]:overflow-y-auto [&>*]:[scrollbar-width:thin]",
+                      editing && "pointer-events-none rounded-2xl outline-[1.5px] -outline-offset-1 outline-brand-400/50 outline-dashed",
+                    )}
+                  >
+                    {cards[it.id]}
+                  </div>
                   {editing && (
-                    <>
-                      <span className="pointer-events-none absolute top-2 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-zinc-300 dark:bg-white/15" />
-                      <button
-                        data-nodrag
-                        type="button"
-                        aria-label={`Hide ${cardName(it.id)}`}
-                        title="Hide"
-                        onClick={() => hide(it.id)}
-                        className="absolute -top-2 -right-2 z-10 flex size-6 items-center justify-center rounded-full bg-white text-zinc-500 shadow-md ring-1 ring-zinc-200 transition hover:scale-110 hover:text-rose-500 dark:bg-zinc-700 dark:text-zinc-200 dark:ring-white/10"
-                      >
-                        <X className="size-3" />
-                      </button>
-                      <span
-                        data-nodrag
-                        role="separator"
-                        aria-label={`Resize ${cardName(it.id)}`}
-                        onPointerDown={(e) => startResize(e, it)}
-                        className="absolute right-1 bottom-1 size-5 cursor-nwse-resize touch-none"
-                      >
-                        <span className="absolute right-1 bottom-1 size-2.5 rounded-br-[5px] border-r-[2.5px] border-b-[2.5px] border-brand-500" />
-                      </span>
-                      {resizing === it.id && (
-                        <span className="pointer-events-none absolute right-3 bottom-7 rounded-md bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-white tabular dark:bg-zinc-700">
-                          {it.w} of 12 columns
-                        </span>
-                      )}
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* the card being dragged follows the pointer */}
-      {drag && dragged && (
-        <div
-          ref={ghost}
-          className="pointer-events-none fixed top-0 left-0 z-50 rounded-2xl shadow-[0_30px_60px_-12px_rgba(0,0,0,.45)] ring-[1.5px] ring-brand-400 will-change-transform"
-          style={{ width: drag.w }}
-        >
-          {cards[dragged.id]}
-        </div>
-      )}
-
-      {editing && (
-        <div className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-zinc-200 bg-white/90 p-2 shadow-2xl backdrop-blur-md dark:border-white/10 dark:bg-zinc-900/90">
-          <span className="hidden px-2 text-[12.5px] text-zinc-500 md:inline">
-            {wide.xl ? "Drag to move · drag the corner to resize" : "Drag to move · widths apply on wide screens"}
-          </span>
-          {hiddenNow.length > 0 && (
-            <div className="relative">
-              <Button size="sm" variant="secondary" icon={<Plus className="size-3.5" />} onClick={() => setAdding((v) => !v)}>
-                Add card
-              </Button>
-              {adding && (
-                <div className="absolute bottom-11 left-0 w-56 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-xl dark:border-white/10 dark:bg-zinc-900">
-                  {hiddenNow.map((h) => (
-                    <button key={h} type="button" onClick={() => unhide(h)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-zinc-100 dark:hover:bg-white/5">
-                      <Plus className="size-3.5 text-brand-500" /> {cardName(h)}
+                    <button
+                      data-nodrag
+                      type="button"
+                      aria-label={`Hide ${cardName(it.id)}`}
+                      title="Hide"
+                      onClick={() => hide(it.id)}
+                      className="absolute -top-2 -right-2 z-10 flex size-6 items-center justify-center rounded-full bg-white text-zinc-500 shadow-md ring-1 ring-zinc-200 transition hover:scale-110 hover:text-rose-500 dark:bg-zinc-700 dark:text-zinc-200 dark:ring-white/10"
+                    >
+                      <X className="size-3" />
                     </button>
-                  ))}
+                  )}
                 </div>
-              )}
+              ))}
+            </ReactGridLayout>
+          )}
+        </div>
+        {editing && (
+          <EditBar xl={xl} hidden={free.hidden.filter((h) => cards[h] != null)} adding={adding} setAdding={setAdding} onAdd={unhide} onReset={reset} onDone={done} />
+        )}
+      </>
+    );
+  }
+
+  // ---------------------------------------------------------------- flowing cards (default, and narrow screens)
+  const order = isPlaced(layout) ? [...visible(layout)].sort((a, b) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0)) : visible(layout);
+  const span = (w: number) => (xl ? w : w <= 6 ? 6 : 12);
+  return (
+    <div ref={flow} className="grid grid-cols-1 items-start gap-4 sm:grid-cols-12">
+      {order.map((it) => (
+        <div
+          key={it.id}
+          ref={(el) => {
+            if (el) els.current.set(it.id, el);
+            else els.current.delete(it.id);
+          }}
+          className="min-w-0 sm:[grid-column:span_var(--span)/span_var(--span)]"
+          style={{ "--span": span(it.w) } as React.CSSProperties}
+        >
+          {cards[it.id]}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function EditBar({
+  xl,
+  hidden,
+  adding,
+  setAdding,
+  onAdd,
+  onReset,
+  onDone,
+}: {
+  xl: boolean;
+  hidden: string[];
+  adding: boolean;
+  setAdding: (f: (v: boolean) => boolean) => void;
+  onAdd: (id: string) => void;
+  onReset: () => void;
+  onDone: () => void;
+}) {
+  return (
+    <div className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-zinc-200 bg-white/90 p-2 shadow-2xl backdrop-blur-md dark:border-white/10 dark:bg-zinc-900/90">
+      <span className="hidden px-2 text-[12.5px] text-zinc-500 md:inline">
+        {xl ? "Drag a card anywhere · drag an edge or corner to resize" : "Customize works on wide screens"}
+      </span>
+      {hidden.length > 0 && (
+        <div className="relative">
+          <Button size="sm" variant="secondary" icon={<Plus className="size-3.5" />} onClick={() => setAdding((v) => !v)}>
+            Add card
+          </Button>
+          {adding && (
+            <div className="absolute bottom-11 left-0 w-56 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-xl dark:border-white/10 dark:bg-zinc-900">
+              {hidden.map((h) => (
+                <button key={h} type="button" onClick={() => onAdd(h)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-zinc-100 dark:hover:bg-white/5">
+                  <Plus className="size-3.5 text-brand-500" /> {cardName(h)}
+                </button>
+              ))}
             </div>
           )}
-          <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => change(() => DEFAULT_LAYOUT)}>
-            Reset
-          </Button>
-          <Button size="sm" variant="ghost" onClick={cancel}>
-            Cancel
-          </Button>
-          <Button size="sm" variant="primary" onClick={done}>
-            Done
-          </Button>
         </div>
       )}
-    </>
+      <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={onReset}>
+        Reset
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => setDashEditing(false)}>
+        Cancel
+      </Button>
+      <Button size="sm" variant="primary" onClick={onDone}>
+        Done
+      </Button>
+    </div>
   );
 }
 
@@ -363,6 +299,11 @@ export function DashMenu({ onPick }: { onPick?: () => void }) {
   const go = (fn: () => void) => {
     onPick?.();
     fn();
+  };
+  const addBack = (h: string) => {
+    const w = DEFAULT_LAYOUT.items.find((i) => i.id === h)?.w ?? 4;
+    const item: DashItem = isPlaced(layout) ? { id: h, w, x: 0, y: bottomOf(layout.items), h: ADD_H[h] ?? 10 } : { id: h, w };
+    void saveDashLayout(qc, { items: [...layout.items, item], hidden: layout.hidden.filter((x) => x !== h) });
   };
   return (
     <Menu
@@ -389,17 +330,7 @@ export function DashMenu({ onPick }: { onPick?: () => void }) {
         Customize dashboard
       </MenuItem>
       {layout.hidden.map((h) => (
-        <MenuItem
-          key={h}
-          icon={<Plus className="size-4" />}
-          hint="hidden"
-          onClick={() =>
-            go(() => {
-              const w = DEFAULT_LAYOUT.items.find((i) => i.id === h)?.w ?? 4;
-              void saveDashLayout(qc, { items: [...layout.items, { id: h, w }], hidden: layout.hidden.filter((x) => x !== h) });
-            })
-          }
-        >
+        <MenuItem key={h} icon={<Plus className="size-4" />} hint="hidden" onClick={() => go(() => addBack(h))}>
           Add {cardName(h)}
         </MenuItem>
       ))}

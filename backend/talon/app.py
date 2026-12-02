@@ -691,12 +691,18 @@ def create_app(cfg, platform) -> FastAPI:
 
     @app.put("/api/prefs/dashboard")
     def dashboard_layout_put(body: dict, user: str = Depends(current_user)):
-        """Card order, widths (3-12 of 12 columns) and hidden cards; null resets to the default."""
+        """Card order, widths (2-12 of 12 columns), positions and heights, and hidden cards;
+        null resets to the default."""
         layout = None
         if body.get("items") is not None:
             ok_id = lambda x: isinstance(x, str) and 0 < len(x) <= 32
-            items = [{"id": i["id"], "w": max(3, min(12, int(i.get("w", 4))))}
-                     for i in body.get("items") or [] if isinstance(i, dict) and ok_id(i.get("id"))][:50]
+            def item(i):
+                out = {"id": i["id"], "w": max(2, min(12, int(i.get("w", 4))))}
+                if all(isinstance(i.get(k), int) for k in ("x", "y", "h")):   # placed freely
+                    out.update(x=max(0, min(12 - out["w"], i["x"])), y=max(0, min(2000, i["y"])),
+                               h=max(2, min(300, i["h"])))
+                return out
+            items = [item(i) for i in body.get("items") or [] if isinstance(i, dict) and ok_id(i.get("id"))][:50]
             hidden = [h for h in body.get("hidden") or [] if ok_id(h)][:50]
             layout = {"items": items, "hidden": hidden}
 

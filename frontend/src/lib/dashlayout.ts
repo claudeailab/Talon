@@ -2,8 +2,9 @@ import { useSyncExternalStore } from "react";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 
-/** One Dashboard card: its id and width in columns of 12 (on wide screens). */
-export type DashItem = { id: string; w: number };
+/** One Dashboard card: its id and width in columns of 12; once placed freely (after
+ * Customize) also its column x, row y and height h, in rows of ROW_UNIT pixels. */
+export type DashItem = { id: string; w: number; x?: number; y?: number; h?: number };
 export type DashLayout = { items: DashItem[]; hidden: string[] };
 
 /** Every card the Dashboard has, in the default order and width, with the name shown in menus. */
@@ -20,6 +21,13 @@ export const DASH_CARDS: { id: string; w: number; name: string }[] = [
 ];
 export const DEFAULT_LAYOUT: DashLayout = { items: DASH_CARDS.map(({ id, w }) => ({ id, w })), hidden: [] };
 export const cardName = (id: string) => DASH_CARDS.find((c) => c.id === id)?.name ?? id;
+
+/** Free placement: rows of ROW_H pixels with GAP between cards, so one row step is ROW_UNIT. */
+export const ROW_H = 8;
+export const GAP = 16;
+export const ROW_UNIT = ROW_H + GAP;
+/** Placed freely (x, y and height saved for every card), not just ordered. */
+export const isPlaced = (l: DashLayout) => l.items.length > 0 && l.items.every((i) => i.x != null && i.y != null && i.h != null);
 
 /** A saved layout made whole: unknown cards dropped, cards added in a later Talon appended. */
 function complete(saved: DashLayout | null): DashLayout {

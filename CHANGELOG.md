@@ -1,3 +1,7 @@
+## 1.0.239
+- Dashboard: place cards anywhere (gaps stay), resize width and height, see where a card will land
+- Cards in the way move down instead of overlapping
+
 ## 1.0.238
 - Behind a Cloudflare tunnel, sign-ins and lockouts use the visitor's real address
 - Activity and WebDAV Connections show the real address too

@@ -486,10 +486,12 @@ def test_share_an_existing_folder_inside_a_volume(client):
 
 def test_dashboard_layout_is_saved_per_user(client):
     assert client.get("/api/prefs/dashboard").json() is None
-    body = {"items": [{"id": "disks", "w": 12}, {"id": "cpu", "w": 1}, {"id": "", "w": 4}], "hidden": ["uploads"]}
+    body = {"items": [{"id": "disks", "w": 12}, {"id": "cpu", "w": 1}, {"id": "", "w": 4},
+                      {"id": "mem", "w": 4, "x": 10, "y": 7, "h": 9}], "hidden": ["uploads"]}
     r = client.put("/api/prefs/dashboard", json=body)
     assert r.status_code == 200
     saved = client.get("/api/prefs/dashboard").json()
-    assert saved == {"items": [{"id": "disks", "w": 12}, {"id": "cpu", "w": 3}], "hidden": ["uploads"]}
+    assert saved == {"items": [{"id": "disks", "w": 12}, {"id": "cpu", "w": 2},
+                               {"id": "mem", "w": 4, "x": 8, "y": 7, "h": 9}], "hidden": ["uploads"]}
     assert client.put("/api/prefs/dashboard", json={"items": None}).status_code == 200
     assert client.get("/api/prefs/dashboard").json() is None
