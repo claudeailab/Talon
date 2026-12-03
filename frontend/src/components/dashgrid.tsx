@@ -44,31 +44,6 @@ function useXl() {
   return xl;
 }
 
-/**
- * Free placement without overlaps: cards stay where they are put (gaps are kept) and only
- * ever move down, below whatever they would overlap. The card being dragged or resized is
- * placed first, so it gets the spot and the others make room under it.
- */
-function pushDown(active: { current: string | null }): Compactor {
-  return {
-    type: null,
-    allowOverlap: false,
-    compact(layout: Layout): Layout {
-      const items = layout.map((l) => ({ ...l }));
-      const order = [...items].sort((a, b) => (a.i === active.current ? -1 : b.i === active.current ? 1 : a.y - b.y || a.x - b.x));
-      const placed: LayoutItem[] = [];
-      const hit = (a: LayoutItem, b: LayoutItem) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-      for (const it of order) {
-        for (let hits = placed.filter((p) => hit(p, it)); hits.length; hits = placed.filter((p) => hit(p, it))) {
-          it.y = Math.max(...hits.map((p) => p.y + p.h));
-        }
-        placed.push(it);
-      }
-      return items;
-    },
-  };
-}
-
 const bottomOf = (items: DashItem[]) => items.reduce((m, i) => Math.max(m, (i.y ?? 0) + (i.h ?? 0)), 0);
 
 export function DashGrid({ cards, layout, editing }: { cards: Record<string, ReactNode | null>; layout: DashLayout; editing: boolean }) {
@@ -79,9 +54,13 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
   const els = useRef(new Map<string, HTMLDivElement>());
   const [draft, setDraft] = useState<DashLayout | null>(null);
   const [adding, setAdding] = useState(false);
-  const active = useRef<string | null>(null);
   const inner = useRef(new Map<string, HTMLDivElement>());
-  const [compactor] = useState(() => pushDown(active));
+  // nothing moves by itself: the grid never pushes or packs cards; drops are resolved below
+  const [compactor] = useState<Compactor>(() => ({ type: null, allowOverlap: true, compact: (l: Layout) => l }));
+  /** while dragging: the card a drop would swap with, or that the spot is taken by several */
+  const [hint, setHint] = useState<{ drag?: string; swap?: string; blocked?: boolean }>({});
+  /** bumped to make the grid re-read the layout after a refused drop or resize */
+  const [rev, setRev] = useState(0);
   const visible = (l: DashLayout) => l.items.filter((i) => cards[i.id] != null);
 
   /** What is on screen now, as places on the free grid (so Customize starts from it). */
@@ -124,16 +103,47 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
   const toRgl = (l: DashLayout): Layout =>
     visible(l).map((i) => ({ i: i.id, x: i.x ?? 0, y: i.y ?? 0, w: i.w, h: i.h ?? 10, minW: 2, minH: 3 }));
 
-  const onLayout = (next: Layout) =>
-    setDraft((d) =>
-      d && {
-        ...d,
-        items: d.items.map((it) => {
-          const n = next.find((x) => x.i === it.id);
-          return n ? { ...it, x: n.x, y: n.y, w: n.w, h: n.h } : it;
-        }),
-      },
-    );
+  // Only the card you touch moves. Dropped on empty space: it goes there. Dropped on one
+  // card: the two swap places. Dropped on several cards (or a resize into another card):
+  // refused, the card goes back. Nothing else is ever pushed around.
+  type Box = { x: number; y: number; w: number; h: number };
+  const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const boxOf = (i: DashItem): Box => ({ x: i.x ?? 0, y: i.y ?? 0, w: i.w, h: i.h ?? 10 });
+  const othersOf = (id: string) => (draft ? visible(draft).filter((i) => i.id !== id) : []);
+  const hitsAt = (id: string, b: Box) => othersOf(id).filter((o) => overlap(b, boxOf(o)));
+  const refuse = () => setRev((r) => r + 1);
+  const setBox = (d: DashLayout, id: string, b: Box): DashLayout => ({ ...d, items: d.items.map((i) => (i.id === id ? { ...i, ...b } : i)) });
+
+  const onDrag = (_l: Layout, _o: LayoutItem | null, n: LayoutItem | null) => {
+    if (!n) return;
+    const hits = hitsAt(n.i, n);
+    const next: { drag?: string; swap?: string; blocked?: boolean } = { drag: n.i, swap: hits.length === 1 ? hits[0].id : undefined, blocked: hits.length > 1 };
+    if (next.drag !== hint.drag || next.swap !== hint.swap || !!next.blocked !== !!hint.blocked) setHint(next);
+  };
+  const onDragStop = (_l: Layout, o: LayoutItem | null, n: LayoutItem | null) => {
+    setHint({});
+    if (!o || !n || !draft) return;
+    const me = { x: n.x, y: n.y, w: n.w, h: n.h };
+    const hits = hitsAt(n.i, me);
+    if (!hits.length) return setDraft(setBox(draft, n.i, me));
+    if (hits.length === 1) {
+      const other = hits[0];
+      const ob = boxOf(other);
+      const a: Box = { x: Math.min(ob.x, COLS - o.w), y: ob.y, w: o.w, h: o.h };            // into its place
+      const b: Box = { x: Math.min(o.x, COLS - ob.w), y: o.y, w: ob.w, h: ob.h };           // it takes ours
+      const rest = othersOf(n.i).filter((i) => i.id !== other.id).map(boxOf);
+      if (!overlap(a, b) && !rest.some((r) => overlap(r, a) || overlap(r, b))) {
+        return setDraft(setBox(setBox(draft, n.i, a), other.id, b));
+      }
+    }
+    refuse();
+  };
+  const onResizeStop = (_l: Layout, o: LayoutItem | null, n: LayoutItem | null) => {
+    if (!o || !n || !draft) return;
+    const me = { x: n.x, y: n.y, w: n.w, h: n.h };
+    if (hitsAt(n.i, me).length) return refuse();
+    setDraft(setBox(draft, n.i, me));
+  };
 
   const hide = (id: string) => setDraft((d) => d && { items: d.items.filter((i) => i.id !== id), hidden: [...d.hidden, id] });
   const unhide = (id: string) => {
@@ -199,20 +209,19 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
       : undefined;
     return (
       <>
-        <div ref={containerRef} className={cx("dashgrid -mx-0.5 rounded-2xl", editing && "editing")} style={guides}>
+        <div ref={containerRef} className={cx("dashgrid -mx-0.5 rounded-2xl", editing && "editing", hint.blocked && "blocked")} style={guides}>
           {mounted && (
             <ReactGridLayout
+              key={rev}
               width={width}
               layout={toRgl(free)}
               gridConfig={{ cols: COLS, rowHeight: ROW_H, margin: [GAP, GAP], containerPadding: [0, 0] }}
               dragConfig={{ enabled: editing, cancel: "[data-nodrag]", threshold: 4 }}
               resizeConfig={{ enabled: editing, handles: ["se", "e", "s"] }}
               compactor={compactor}
-              onDragStart={(_l, item) => (active.current = item?.i ?? null)}
-              onResizeStart={(_l, item) => (active.current = item?.i ?? null)}
-              onDragStop={() => setTimeout(() => (active.current = null))}
-              onResizeStop={() => setTimeout(() => (active.current = null))}
-              onLayoutChange={editing ? onLayout : undefined}
+              onDrag={onDrag}
+              onDragStop={onDragStop}
+              onResizeStop={onResizeStop}
             >
               {visible(free).map((it) => (
                 <div key={it.id} className={cx("group/card relative", editing && "cursor-grab select-none active:cursor-grabbing")}>
@@ -229,6 +238,18 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
                   >
                     {cards[it.id]}
                   </div>
+                  {hint.drag === it.id && (hint.swap || hint.blocked) && (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center">
+                      <span className={cx("rounded-full px-3 py-1 text-[12px] font-semibold text-white shadow-lg", hint.blocked ? "bg-rose-600" : "bg-brand-600")}>
+                        {hint.blocked ? "Too many cards here" : `Swap with ${cardName(hint.swap!)}`}
+                      </span>
+                    </div>
+                  )}
+                  {hint.swap === it.id && (
+                    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-brand-500/10 ring-2 ring-brand-500">
+                      <span className="rounded-full bg-brand-600 px-3 py-1 text-[12px] font-semibold text-white shadow">Swap</span>
+                    </div>
+                  )}
                   {editing && (
                     <button
                       data-nodrag

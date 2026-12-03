@@ -1,3 +1,7 @@
+## 1.0.243
+- Dashboard: only the card you drag moves; drop it on another card to swap them
+- Drops over several cards and resizes into another card are refused
+
 ## 1.0.242
 - Dashboard: fixes cards that kept growing in 1.0.241; they return to their content height once
 

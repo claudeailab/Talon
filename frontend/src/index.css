@@ -141,3 +141,12 @@ html.dark select optgroup { background-color: #18181b; color: #f4f4f5; }
 .dashgrid:not(.editing) .react-resizable-handle {
   display: none;
 }
+/* a spot taken by several cards: the landing box turns red (the drop would be refused) */
+.dashgrid.blocked .react-grid-item.react-grid-placeholder {
+  background: rgb(244 63 94 / .12);
+  border-color: rgb(244 63 94 / .8);
+}
+/* the card being dragged is see-through, so the card it would swap with (and its "Swap" label) shows */
+.dashgrid .react-grid-item.react-draggable-dragging {
+  opacity: .82;
+}
