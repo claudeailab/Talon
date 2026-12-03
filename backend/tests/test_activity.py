@@ -26,6 +26,12 @@ def test_filters_and_search(client):
     both = client.get("/api/activity", params={"category": "storage,files"}).json()
     assert {i["category"] for i in both["items"]} <= {"storage", "files"} and both["total"] >= 2
 
+    st.log_activity("bob", "WebDAV: Uploaded 3 items in Photos", "info", "files")
+    st.log_activity("bob", "Failed WebDAV sign-in from 1.2.3.4", "warning", "signin")
+    dav = [i["message"] for i in client.get("/api/activity", params={"category": "webdav"}).json()["items"]]
+    assert dav[:2] == ["Failed WebDAV sign-in from 1.2.3.4", "WebDAV: Uploaded 3 items in Photos"]
+    assert all("WebDAV" in m for m in dav)
+
 
 def test_every_change_is_logged(client):
     before = client.get("/api/activity").json()["total"]

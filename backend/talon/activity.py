@@ -21,6 +21,7 @@ CATEGORIES = {
     "signin": "Sign-in",
     "storage": "Disks, RAID & volumes",
     "files": "Files",
+    "webdav": "WebDAV & iPhone app",
     "sharing": "Shared Folders",
     "users": "Users & Groups",
     "onedrive": "OneDrive",
@@ -33,6 +34,8 @@ CATEGORIES = {
     "alerts": "Alerts & notifications",
     "system": "System",
 }
+
+# "webdav" gathers every entry about WebDAV (uploads, sign-ins, on/off) whatever its own category
 
 def categories() -> list:
     return [{"id": k, "label": v} for k, v in CATEGORIES.items()]
@@ -130,7 +133,8 @@ class ActivityLog:
         items = self.entries()
         if category:
             cats = set(category.split(","))
-            items = [e for e in items if e.get("category", categorize(e["message"])) in cats]
+            items = [e for e in items if e.get("category", categorize(e["message"])) in cats
+                     or ("webdav" in cats and "WebDAV" in e["message"])]
         if level == "warning":                       # warnings and errors
             items = [e for e in items if e.get("level") in ("warning", "error")]
         elif level == "error":

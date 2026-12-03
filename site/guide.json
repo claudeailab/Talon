@@ -678,7 +678,7 @@
       "p": "Administrators also see each mounted volume as **Volume <name>**, with every folder on it, for example to back up a phone's photos to a folder that is not shared. Items deleted there go to the volume's recycle bin."
      },
      {
-      "p": "To see uploads as they happen, the [Dashboard](/) shows **Phone uploads**: who is sending files now, to which folder and how fast, and the last finished backups. On the [Services](/services) page, **Connections** on the WebDAV row lists everyone who used it in the last day, with the app, home network or remote, and what they sent today. [Activity](/activity) keeps a summary line every 5 minutes."
+      "p": "To see uploads as they happen, the [Dashboard](/) shows **Phone uploads**: who is sending files now, to which folder and how fast, and the last finished backups. On the [Services](/services) page, **Connections** on the WebDAV row lists everyone who used it in the last day, with the app, home network or remote, and what they sent today. [Activity](/activity) keeps a summary line every 5 minutes; choose **WebDAV & iPhone app** there to see only those."
      },
      {
       "warn": "Through Cloudflare's free plan, a single upload can be at most 100 MB, so very large videos may fail to upload. Over your home network there is no limit."
@@ -1208,7 +1208,7 @@
       "p": "It also shows the **system logs**: what the operating system and its services wrote to the system journal, such as Samba, NFS, SSH, disks (S.M.A.R.T. and RAID), the kernel and Talon's own service. **Everything** shows both, newest first."
      },
      {
-      "p": "Choose what to show in the first list: **Everything**, **All Talon activity** or one kind of operation (for example OneDrive or Scheduled), or **All system logs** or one service (for example Samba when a computer cannot connect to a shared folder). Show **Warnings and errors** or **Errors only**, and **Search** for words. Tap an entry to read it in full; **Newer** and **Older** page through the list, and **Per page** sets how many entries a page shows (10 by default). The newest 20,000 Talon entries are kept."
+      "p": "Choose what to show in the first list: **Everything**, **All Talon activity** or one kind of operation (for example OneDrive or Scheduled; **WebDAV & iPhone app** shows uploads, failed sign-ins and changes made from phones and WebDAV apps), or **All system logs** or one service (for example Samba when a computer cannot connect to a shared folder). Show **Warnings and errors** or **Errors only**, and **Search** for words. Tap an entry to read it in full; **Newer** and **Older** page through the list, and **Per page** sets how many entries a page shows (10 by default). The newest 20,000 Talon entries are kept."
      }
     ]
    }

@@ -83,7 +83,7 @@ export function PhoneUploadsCard() {
           </span>
         }
         actions={
-          <Link to="/activity" className="text-[13px] font-medium text-brand-600 hover:text-brand-500 dark:text-brand-400">
+          <Link to="/activity?show=talon:webdav" className="text-[13px] font-medium text-brand-600 hover:text-brand-500 dark:text-brand-400">
             Activity
           </Link>
         }

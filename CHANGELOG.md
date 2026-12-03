@@ -1,3 +1,6 @@
+## 1.0.244
+- Activity: new "WebDAV & iPhone app" filter
+
 ## 1.0.243
 - Dashboard: only the card you drag moves; drop it on another card to swap them
 - Drops over several cards and resizes into another card are refused
