@@ -1,3 +1,6 @@
+## 1.0.242
+- Dashboard: fixes cards that kept growing in 1.0.241; they return to their content height once
+
 ## 1.0.241
 - Dashboard: cards fit their content again, no needless scrollbars
 - A scrollbar shows only on hover, when a card really is too small

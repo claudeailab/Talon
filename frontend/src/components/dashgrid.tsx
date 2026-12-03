@@ -159,25 +159,31 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
     return () => window.removeEventListener("keydown", key);
   }, [editing]);
 
-  // A saved card a little shorter than its content (heights used to be rounded down) grows
-  // by the row or two it needs, once, so no card shows a scrollbar it does not need.
+  // One-time repair (Talon 1.0.241 grew cards in a loop): a card far taller than its
+  // content goes back to its content's height and the rows close up again. Runs once per
+  // browser; it never grows anything, so it cannot run away.
   const showingPlaced = !editing && xl && isPlaced(layout);
   useEffect(() => {
-    if (!showingPlaced) return;
+    if (!showingPlaced || localStorage.getItem("talon-dash-fix-241")) return;
     const t = setTimeout(() => {
-      let grown = false;
+      localStorage.setItem("talon-dash-fix-241", "1");
+      let changed = false;
       const items = layout.items.map((it) => {
-        const el = inner.current.get(it.id)?.firstElementChild as HTMLElement | null;
-        if (!el || it.h == null) return it;
-        const over = el.scrollHeight - el.clientHeight;
-        if (over <= 1 || over > ROW_UNIT * 2) return it;
-        grown = true;
-        return { ...it, h: it.h + Math.ceil(over / ROW_UNIT) };
+        const card = inner.current.get(it.id)?.firstElementChild as HTMLElement | null;
+        if (!card || it.h == null) return it;
+        const top = card.getBoundingClientRect().top;
+        let bottom = 0;
+        for (const c of Array.from(card.children)) bottom = Math.max(bottom, c.getBoundingClientRect().bottom - top);
+        bottom += parseFloat(getComputedStyle(card).paddingBottom) || 0;
+        const fit = Math.max(3, Math.ceil((bottom + GAP) / ROW_UNIT - 0.05));
+        if (it.h <= fit * 1.6 + 2) return it;
+        changed = true;
+        return { ...it, h: fit };
       });
-      if (!grown) return;
-      const packed = pushDown({ current: null }).compact(items.map((i) => ({ i: i.id, x: i.x!, y: i.y!, w: i.w, h: i.h! })), COLS);
+      if (!changed) return;
+      const packed = verticalCompactor.compact(items.map((i) => ({ i: i.id, x: i.x!, y: i.y!, w: i.w, h: i.h! })), COLS);
       void saveDashLayout(qc, { ...layout, items: items.map((i) => ({ ...i, y: packed.find((p) => p.i === i.id)?.y ?? i.y })) });
-    }, 1500);
+    }, 1200);
     return () => clearTimeout(t);
   }, [showingPlaced, layout, width]);
 
