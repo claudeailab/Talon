@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import calendar
 import concurrent.futures
+import html
 import json
 import os
 import re
@@ -36,9 +37,54 @@ def is_newer(latest: str, current: str) -> bool:
     return bool(a and b and a > b)
 
 
-def fetch_latest_release(repo: str, timeout: float = 15) -> dict:
+def _api_error(e) -> UserError:
+    if e.code in (403, 429):
+        return UserError("GitHub is limiting requests from your internet address for now "
+                         f"(HTTP {e.code}). Talon tries again later by itself.")
+    return UserError(f"Update server returned HTTP {e.code}")
+
+
+_ENTRY = re.compile(r"<entry>(.*?)</entry>", re.S)
+
+
+def fetch_feed(repo: str, timeout: float = 15) -> list:
+    """The newest releases (about ten) from GitHub's release feed, newest first: tag,
+    version, date, link and notes. The feed is a normal web page, without the API's limit of
+    60 requests an hour per internet address."""
     if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo):
         raise UserError("Invalid update repository")
+    text = _get(f"https://github.com/{repo}/releases.atom", timeout, accept="application/atom+xml").decode("utf-8", "replace")
+    out = []
+    for body in _ENTRY.findall(text):
+        tag = re.search(r"<id>[^<]*/([^/<]+)</id>", body)
+        if not tag or not parse_version(tag.group(1)):
+            continue                                  # not a Talon release (e.g. the iPhone app's)
+        link = re.search(r'<link[^>]*href="([^"]+)"', body)
+        updated = re.search(r"<updated>([^<]+)</updated>", body)
+        content = re.search(r"<content[^>]*>(.*?)</content>", body, re.S)
+        notes = ""
+        if content:
+            page = html.unescape(content.group(1))
+            items = [re.sub(r"<[^>]+>", "", li).strip() for li in re.findall(r"<li>(.*?)</li>", page, re.S)]
+            notes = "\n".join(f"- {html.unescape(i)}" for i in items if i)
+        out.append({"tag": tag.group(1), "version": tag.group(1).lstrip("v"),
+                    "url": html.unescape(link.group(1)) if link else None,
+                    "published_at": updated.group(1) if updated else None, "notes": notes})
+    return out
+
+
+def fetch_latest_release(repo: str, timeout: float = 15) -> dict:
+    """The newest release: from the release feed, else (feed not readable) from the API."""
+    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo):
+        raise UserError("Invalid update repository")
+    try:
+        feed = fetch_feed(repo, timeout)
+        if feed:
+            top = max(feed, key=lambda r: parse_version(r["tag"]))
+            return {"tag": top["tag"], "name": f"Talon {top['tag']}", "notes": top["notes"][:20000],
+                    "url": top["url"], "published_at": top["published_at"]}
+    except Exception:   # noqa: BLE001 - the API below is the fallback
+        pass
     req = urllib.request.Request(
         f"https://api.github.com/repos/{repo}/releases/latest",
         headers={"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT})
@@ -48,7 +94,7 @@ def fetch_latest_release(repo: str, timeout: float = 15) -> dict:
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return {"tag": None}
-        raise UserError(f"Update server returned HTTP {e.code}") from e
+        raise _api_error(e) from e
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise UserError(f"Could not reach GitHub: {getattr(e, 'reason', e)}") from e
     return {"tag": data.get("tag_name"), "name": data.get("name") or data.get("tag_name"),
@@ -82,35 +128,51 @@ def _iso_ts(s) -> Optional[float]:
         return None
 
 
-def _get(url: str, timeout: float = 15):
-    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT})
+def _get(url: str, timeout: float = 15, accept: str = "application/vnd.github+json"):
+    req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as r:
         return r.read()
 
 
-def fetch_changelog(repo: str) -> list:
+def fetch_changelog(repo: str, known: Optional[dict] = None) -> list:
     """The changelog from GitHub (it includes versions newer than the installed one) with
-    each version's release date from the list of releases."""
+    each version's release date: from the release feed and the dates already known. The list
+    of releases (the API, limited per hour) is asked only when a date is still missing."""
     if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo):
         raise UserError("Invalid update repository")
+    try:
+        versions = parse_changelog(_get(f"https://raw.githubusercontent.com/{repo}/main/CHANGELOG.md").decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        raise UserError(f"Update server returned HTTP {e.code}") from e
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise UserError(f"Could not reach GitHub: {getattr(e, 'reason', e)}") from e
+    dates = {k: v for k, v in (known or {}).items() if v}
+    feed: list = []
+    try:
+        feed = fetch_feed(repo)
+        dates.update({r["version"]: _iso_ts(r["published_at"]) for r in feed})
+    except Exception:   # noqa: BLE001 - the list of releases below has them too
+        pass
+    oldest = min((parse_version(r["version"]) for r in feed), default=None)
+    # the feed has every release since its oldest one: a newer version without a date never
+    # got released (its tests failed). Older ones are covered by the dates saved earlier.
+    missing = [v for v in versions if not dates.get(v["version"])
+               and (oldest is None or parse_version(v["version"]) < oldest)]
+    if not missing or (dates and known and oldest is not None):
+        return [{**v, "date": dates[v["version"]]} for v in versions if dates.get(v["version"])]
     rel_url = f"https://api.github.com/repos/{repo}/releases?per_page=100&page={{}}"
     try:
-        # the changelog and the first pages of releases at the same time, not one after another
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:
-            text = pool.submit(_get, f"https://raw.githubusercontent.com/{repo}/main/CHANGELOG.md")
-            pages = [pool.submit(_get, rel_url.format(n)) for n in (1, 2, 3)]
-            versions = parse_changelog(text.result().decode("utf-8", "replace"))
-            rels_by_page = [json.loads(p.result()) for p in pages]
+        with concurrent.futures.ThreadPoolExecutor(3) as pool:
+            rels_by_page = list(pool.map(lambda n: json.loads(_get(rel_url.format(n))), (1, 2, 3)))
         n = 4
         while len(rels_by_page[-1]) == 100 and n <= 10:     # more than 300 releases
             rels_by_page.append(json.loads(_get(rel_url.format(n))))
             n += 1
-        dates = {}
         for rels in rels_by_page:
             for r in rels:
                 dates[(r.get("tag_name") or "").lstrip("v")] = _iso_ts(r.get("published_at"))
     except urllib.error.HTTPError as e:
-        raise UserError(f"Update server returned HTTP {e.code}") from e
+        raise _api_error(e) from e
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise UserError(f"Could not reach GitHub: {getattr(e, 'reason', e)}") from e
     # a version whose release failed (its tests did not pass) was never published: left out
@@ -223,7 +285,8 @@ class Updater:
         threading.Thread(target=work, daemon=True, name="changelog").start()
 
     def _fetch_changelog(self) -> list:
-        return fetch_changelog(self.cfg.repo)
+        known = {v["version"]: v.get("date") for v in self._saved_changelog().get("versions") or []}
+        return fetch_changelog(self.cfg.repo, known=known)
 
     def interval(self) -> int:
         """Hours between automatic checks (0: never)."""

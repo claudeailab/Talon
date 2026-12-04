@@ -188,7 +188,7 @@ def test_changelog_asks_github_only_when_there_is_something_new(tmp_path, monkey
     # offline with nothing saved: the installed copy without dates; a failed try waits an hour
     os.remove(u._changelog_file)
     u._changelog = {}
-    monkeypatch.setattr(update, "fetch_changelog", lambda repo: (_ for _ in ()).throw(update.UserError("Could not reach GitHub: down")))
+    monkeypatch.setattr(update, "fetch_changelog", lambda repo, **kw: (_ for _ in ()).throw(update.UserError("Could not reach GitHub: down")))
     cl = u.changelog()
     assert cl["versions"][0]["date"] is None and cl["versions"][0]["items"]
     for _ in range(50):
@@ -207,3 +207,40 @@ def test_changelog_api(client):
     assert cl["versions"] and all(v["items"] for v in cl["versions"])
     assert any(v["version"] == cl["current"] for v in cl["versions"])            # the installed one is listed
     assert all(v["date"] for v in cl["versions"])
+
+def test_release_feed_without_the_api(monkeypatch):
+    """Update checks read GitHub's release feed (no hourly limit), skipping the iPhone app's
+    release, and turn its notes into "- " lines."""
+    feed = b"""<?xml version="1.0"?><feed>
+  <entry><id>tag:github.com,2008:Repository/1/ios-app</id><updated>2026-12-05T10:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/o/r/releases/tag/ios-app"/>
+    <content type="html">&lt;p&gt;app&lt;/p&gt;</content></entry>
+  <entry><id>tag:github.com,2008:Repository/1/v1.0.9</id><updated>2026-12-04T17:46:28Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/o/r/releases/tag/v1.0.9"/>
+    <content type="html">&lt;ul&gt;
+&lt;li&gt;The NAS&amp;#39;s id&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Faster&lt;/strong&gt; checks&lt;/li&gt;
+&lt;/ul&gt;</content></entry>
+  <entry><id>tag:github.com,2008:Repository/1/v1.0.8</id><updated>2026-12-03T09:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/o/r/releases/tag/v1.0.8"/>
+    <content type="html">&lt;ul&gt;&lt;li&gt;Older&lt;/li&gt;&lt;/ul&gt;</content></entry>
+</feed>"""
+    asked = []
+
+    def fake(url, timeout=15, accept=""):
+        asked.append(url)
+        if url.endswith("releases.atom"):
+            return feed
+        if url.endswith("CHANGELOG.md"):
+            return b"## 1.0.9\n- The NAS's id\n\n## 1.0.8\n- Older\n\n## 1.0.7\n- Never released\n\n## 1.0.6\n- Old\n"
+        raise AssertionError(f"the API was asked: {url}")
+
+    monkeypatch.setattr(update, "_get", fake)
+    rel = update.fetch_latest_release("o/r")
+    assert rel["tag"] == "v1.0.9" and rel["url"].endswith("/v1.0.9")
+    assert rel["notes"] == "- The NAS's id\n- Faster checks"
+    assert rel["published_at"] == "2026-12-04T17:46:28Z"
+    # dates: from the feed and those saved before; 1.0.7 never got released (no date)
+    cl = update.fetch_changelog("o/r", known={"1.0.6": 1000.0})
+    assert [v["version"] for v in cl] == ["1.0.9", "1.0.8", "1.0.6"]
+    assert not any("api.github.com" in u for u in asked)

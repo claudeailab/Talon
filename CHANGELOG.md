@@ -1,3 +1,6 @@
+## 1.0.248
+- Update checks no longer fail with "HTTP 403" when GitHub limits requests from your internet address
+
 ## 1.0.247
 - WebDAV tells the iPhone app the NAS's id, so it can switch between your home and internet address safely
 - Keeps a FastAPI add-on at a version that works (its newest release broke every page)
