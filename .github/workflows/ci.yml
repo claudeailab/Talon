@@ -347,7 +347,7 @@ jobs:
         run: |
           cd ios
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl status_override "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active \
+          xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active \
             --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
           xcrun simctl addmedia "$UDID" "$RUNNER_TEMP"/pics/*.jpg
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Talon.app
@@ -360,6 +360,7 @@ jobs:
       - name: Attachments of the test (also when it failed)
         if: always()
         run: |
+          mkdir -p "$RUNNER_TEMP/shots"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/shots.xcresult" --output-path "$RUNNER_TEMP/shots/test" || true
           cp "$RUNNER_TEMP/talon.log" "$RUNNER_TEMP/shots/" || true
           ls -lR "$RUNNER_TEMP/shots"
