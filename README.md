@@ -29,11 +29,13 @@ RAID, shared folders, users, OneDrive backup and alerts. One command installs it
 curl -fsSL https://raw.githubusercontent.com/claudeailab/Talon/main/install.sh | bash
 ```
 
-### 2. Open Talon in your browser and configure it (see [Getting started](https://claudeailab.github.io/Talon/docs.html#start))
+### 2. Open Talon in your browser and configure it
 
 ```text
 https://<nas-ip>/
 ```
+
+See [Getting started](https://claudeailab.github.io/Talon/docs.html#start) for the setup steps.
 
 ### 3. Optional: add your iPhone
 
