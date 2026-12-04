@@ -339,6 +339,8 @@ jobs:
           pro = [d for d in devs if d["name"] in ("iPhone 16 Pro", "iPhone 17 Pro")]   # 6.3", 1206 x 2622
           print(sorted(pro, key=lambda d: d["name"])[0]["udid"])')
           echo "UDID=$udid" >> "$GITHUB_ENV"
+          # typing goes to the on-screen keyboard (with the Mac's keyboard, the simulator drops keys)
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$udid"
           set -o pipefail
           xcodebuild build-for-testing -project Talon.xcodeproj -scheme Talon -destination "id=$udid" \

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// The App Store screenshots: taps through the app in the simulator, against a demo Talon
@@ -20,9 +21,10 @@ final class Screenshots: XCTestCase {
         server.typeText("nas.example.com")
         app.textFields["User name"].tap()
         app.textFields["User name"].typeText("alice")
-        app.secureTextFields["Password"].tap()
-        app.secureTextFields["Password"].typeText("talon")
-        app.buttons["Connect"].tap()
+        enterPassword("talon")
+        let connect = app.buttons["Connect"]
+        XCTAssertTrue(connect.isEnabled, "the password was not typed")
+        connect.tap()
         let trust = app.alerts.buttons["Trust"]
         XCTAssertTrue(trust.waitForExistence(timeout: 20), "no trust question")
         trust.tap()
@@ -142,6 +144,25 @@ final class Screenshots: XCTestCase {
         for label in ["Allow Full Access", "Allow Access to All Photos", "Allow"] {
             let b = springboard.buttons[label]
             if b.waitForExistence(timeout: 2) { b.tap() }
+        }
+    }
+
+    /// The simulator sometimes drops keys typed into a password field: type it again, or paste it.
+    private func enterPassword(_ text: String) {
+        let field = app.secureTextFields["Password"]
+        for attempt in 0..<3 {
+            field.tap()
+            sleep(1)
+            if attempt < 2 {
+                field.typeText(text)
+            } else {
+                UIPasteboard.general.string = text
+                field.press(forDuration: 1.2)
+                let paste = app.menuItems["Paste"]
+                if paste.waitForExistence(timeout: 3) { paste.tap() }
+            }
+            sleep(1)
+            if app.buttons["Connect"].isEnabled { return }
         }
     }
 
