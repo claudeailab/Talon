@@ -1,3 +1,4 @@
+import Photos
 import PhotosUI
 import QuickLook
 import SwiftUI
@@ -36,6 +37,19 @@ struct FolderView: View {
     /// A to Z for names and kinds, newest first for dates, largest first for sizes
     @AppStorage("sortBy") private var sortBy = "name"
     @AppStorage("sortNatural") private var sortNatural = true
+    /// choosing several items (Select): share, save, move or delete them together
+    @State private var selecting = false
+    @State private var selection = Set<String>()
+    @State private var renaming: DavItem?
+    @State private var newName = ""
+    @State private var moving: Moving?
+    @State private var sharing: SharedFiles?
+    @State private var deletingMany: [DavItem]?
+    /// uploads with names that are in the folder already: Keep both, Replace or Skip
+    @State private var clash: Clash?
+    /// something taking a while (preparing files to share, saving, moving)
+    @State private var working: String?
+    @State private var notice: String?
 
     private var showsBin: Bool { path.isEmpty || isRoot }
 
@@ -67,11 +81,12 @@ struct FolderView: View {
                     empty
                 } else {
                     let shown = sorted(items)
-                    List {
+                    List(selection: $selection) {
                         ForEach(shown) { item in row(item) }
-                            .onDelete(perform: deleteAction(shown))
+                            .onDelete(perform: selecting ? nil : deleteAction(shown))
                     }
                     .listStyle(.plain)
+                    .environment(\.editMode, .constant(selecting ? .active : .inactive))
                 }
             } else if let error {
                 failure(error)
@@ -96,8 +111,20 @@ struct FolderView: View {
                 ToolbarItem(placement: .navigationBarTrailing) { binButton }
             }
             if inShare {
-                ToolbarItem(placement: .navigationBarTrailing) { sortMenu }
-                ToolbarItem(placement: .navigationBarTrailing) { addMenu }
+                if selecting {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("Done") { selecting = false; selection = [] }.fontWeight(.semibold)
+                    }
+                    ToolbarItemGroup(placement: .bottomBar) { selectionBar }
+                } else {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button { selection = []; selecting = true } label: { Image(systemName: "checkmark.circle") }
+                            .disabled(items?.isEmpty ?? true || uploading != nil)
+                            .accessibilityLabel("Select")
+                    }
+                    ToolbarItem(placement: .navigationBarTrailing) { sortMenu }
+                    ToolbarItem(placement: .navigationBarTrailing) { addMenu }
+                }
             }
         }
         .onAppear { if showsBin { Task { await countBin() } } }
@@ -108,7 +135,43 @@ struct FolderView: View {
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             if !Task.isCancelled { withAnimation { undo = nil } }
         }
-        .overlay { if let opening { busy("Opening \(opening)…") } }
+        .overlay { if let opening { busy("Opening \(opening)…") } else if let working { busy(working) } }
+        .sheet(item: $moving) { m in
+            NavigationStack {
+                FolderPicker(path: [], title: m.copy ? "Copy to" : "Move to", action: m.copy ? "Copy here" : "Move here",
+                             excluded: Set(m.items.filter(\.isDir).map(\.path))) { dest in
+                    moving = nil
+                    Task { await transfer(m.items, to: dest, copy: m.copy) }
+                }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { moving = nil } } }
+            }
+            .environment(\.dav, dav)
+        }
+        .sheet(item: $sharing) { s in ShareSheet(urls: s.urls) }
+        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Rename") { if let r = renaming { Task { await rename(r) } } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
+        .confirmationDialog(deletingMany.map { $0.count == 1 ? "Delete 1 item?" : "Delete \($0.count) items?" } ?? "",
+                            isPresented: Binding(get: { deletingMany != nil }, set: { if !$0 { deletingMany = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { if let d = deletingMany { Task { await delete(many: d) } } }
+        } message: {
+            Text("You can restore them from Recently deleted for 30 days (when the shared folder's recycle bin is on).")
+        }
+        .confirmationDialog(clash.map { $0.count == 1 ? "1 item with this name is already here" : "\($0.count) items with these names are already here" } ?? "",
+                            isPresented: Binding(get: { clash != nil }, set: { if !$0 { clash = nil } }), titleVisibility: .visible) {
+            if let c = clash {
+                Button("Keep both") { Task { await c.run(.keepBoth) } }
+                Button("Replace", role: .destructive) { Task { await c.run(.replace) } }
+                Button("Skip them") { Task { await c.run(.skip) } }
+            }
+        } message: {
+            Text("Keep both adds a number to the new one's name.")
+        }
         .quickLookPreview($preview)
         .fullScreenCover(item: $viewer) { v in
             ImageViewer(items: v.items, index: v.start)
@@ -133,7 +196,7 @@ struct FolderView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result { Task { await upload(files: urls) } }
         }
-        .photosPicker(isPresented: $pickingPhotos, selection: $photos, matching: .any(of: [.images, .videos]))
+        .photosPicker(isPresented: $pickingPhotos, selection: $photos, matching: .any(of: [.images, .videos]), photoLibrary: .shared())
         .onChange(of: photos) { picked in
             guard !picked.isEmpty else { return }
             Task { await upload(photos: picked); photos = [] }
@@ -253,35 +316,84 @@ struct FolderView: View {
 
     @ViewBuilder
     private func row(_ item: DavItem) -> some View {
-        if item.isDir {
+        if selecting {
+            rowLabel(item)                                  // a tap selects it
+        } else if item.isDir {
             NavigationLink {
                 FolderView(path: item.path, title: item.name)
             } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name).lineLimit(1)
-                        if let m = item.modified, inShare { Text(m, style: .date).font(.caption).foregroundStyle(.secondary) }
-                    }
-                } icon: {
-                    Image(systemName: path.isEmpty ? Self.topIcon(item.name) : "folder.fill").foregroundStyle(.tint)
-                }
+                rowLabel(item)
             }
+            .contextMenu { if inShare { actions(item) } }
         } else {
-            Button { Task { await open(item) } } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name).lineLimit(1).foregroundStyle(.primary)
-                        Text(detail(item)).font(.caption).foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    FileThumb(item: item)
+            Button { Task { await open(item) } } label: { rowLabel(item) }
+                .contextMenu {
+                    Button { Task { await open(item) } } label: { Label("Open", systemImage: "eye") }
+                    actions(item)
+                }
+        }
+    }
+
+    private func rowLabel(_ item: DavItem) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name).lineLimit(1).foregroundStyle(.primary)
+                if item.isDir {
+                    if let m = item.modified, inShare { Text(m, style: .date).font(.caption).foregroundStyle(.secondary) }
+                } else {
+                    Text(detail(item)).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .contextMenu {
-                Button { Task { await open(item) } } label: { Label("Open", systemImage: "eye") }
-                Button(role: .destructive) { deleting = item } label: { Label("Delete", systemImage: "trash") }
+        } icon: {
+            if item.isDir {
+                Image(systemName: path.isEmpty ? Self.topIcon(item.name) : "folder.fill").foregroundStyle(.tint)
+            } else {
+                FileThumb(item: item)
             }
         }
+    }
+
+    /// what can be done with an item inside a shared folder (its context menu)
+    @ViewBuilder
+    private func actions(_ item: DavItem) -> some View {
+        if !item.isDir {
+            Button { Task { await share([item]) } } label: { Label("Share", systemImage: "square.and.arrow.up") }
+            if FileThumb.isMedia(item.name) {
+                Button { Task { await saveToPhotos([item]) } } label: { Label("Save to Photos", systemImage: "square.and.arrow.down") }
+            }
+        }
+        Button { newName = item.name; renaming = item } label: { Label("Rename", systemImage: "pencil") }
+        Button { moving = Moving(items: [item], copy: false) } label: { Label("Move", systemImage: "folder") }
+        Button { moving = Moving(items: [item], copy: true) } label: { Label("Copy", systemImage: "doc.on.doc") }
+        Button(role: .destructive) { deleting = item } label: { Label("Delete", systemImage: "trash") }
+    }
+
+    /// the items ticked in Select
+    private var chosen: [DavItem] { (items ?? []).filter { selection.contains($0.id) } }
+
+    @ViewBuilder
+    private var selectionBar: some View {
+        let list = chosen
+        let files = list.filter { !$0.isDir }
+        Button { Task { await share(files) } } label: { Image(systemName: "square.and.arrow.up") }
+            .disabled(files.isEmpty || files.count != list.count)
+            .accessibilityLabel("Share")
+        Spacer()
+        Button { Task { await saveToPhotos(files) } } label: { Image(systemName: "square.and.arrow.down") }
+            .disabled(files.isEmpty || !files.allSatisfy { FileThumb.isMedia($0.name) } || files.count != list.count)
+            .accessibilityLabel("Save to Photos")
+        Spacer()
+        Button { moving = Moving(items: list, copy: false) } label: { Image(systemName: "folder") }
+            .disabled(list.isEmpty)
+            .accessibilityLabel("Move")
+        Spacer()
+        Button { moving = Moving(items: list, copy: true) } label: { Image(systemName: "doc.on.doc") }
+            .disabled(list.isEmpty)
+            .accessibilityLabel("Copy")
+        Spacer()
+        Button(role: .destructive) { deletingMany = list } label: { Image(systemName: "trash") }
+            .disabled(list.isEmpty)
+            .accessibilityLabel("Delete")
     }
 
     /// search results: each with the folder it is in
@@ -443,8 +555,8 @@ struct FolderView: View {
 
     private func open(_ item: DavItem) async {
         // pictures open in the viewer, with the folder's other pictures a swipe away
-        if FileThumb.isPicture(item.name) {
-            let pictures = sorted(searching ? (found?.items ?? [item]) : (items ?? [item])).filter { FileThumb.isPicture($0.name) }
+        if FileThumb.isMedia(item.name) {
+            let pictures = sorted(searching ? (found?.items ?? [item]) : (items ?? [item])).filter { FileThumb.isMedia($0.name) }
             let list = pictures.contains(item) ? pictures : [item]
             viewer = Viewer(items: list, start: list.firstIndex(of: item) ?? 0)
             return
@@ -478,40 +590,241 @@ struct FolderView: View {
         if showsBin { await countBin() }
     }
 
+    // MARK: uploads
+
+    /// Picks the name for an upload: its own, or with Keep both "Name 2.ext"; nil to skip it.
+    private func target(_ name: String, _ choice: SameName, _ taken: inout Set<String>) -> String? {
+        if !taken.contains(name) { taken.insert(name); return name }
+        switch choice {
+        case .skip: return nil
+        case .replace: return name
+        case .keepBoth:
+            let ext = (name as NSString).pathExtension
+            let base = (name as NSString).deletingPathExtension
+            var n = 2
+            var candidate = name
+            repeat {
+                candidate = ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)"
+                n += 1
+            } while taken.contains(candidate)
+            taken.insert(candidate)
+            return candidate
+        }
+    }
+
+    /// Uploads after asking what to do with names that are in the folder already.
+    private func upload(names: [String?], run: @escaping (SameName) async -> Void) async {
+        await load()
+        let here = Set((items ?? []).map(\.name))
+        let same = names.compactMap { $0 }.filter { here.contains($0) }.count
+        if same > 0 {
+            clash = Clash(count: same, run: run)
+        } else {
+            await run(.keepBoth)
+        }
+    }
+
     private func upload(files: [URL]) async {
+        await upload(names: files.map(\.lastPathComponent)) { choice in await send(files: files, choice) }
+    }
+
+    private func send(files: [URL], _ choice: SameName) async {
         guard let dav else { return }
+        var taken = Set((items ?? []).map(\.name))
         uploading = (0, files.count)
         defer { uploading = nil }
         for (i, url) in files.enumerated() {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-                try await dav.upload(url, to: path + [url.lastPathComponent], modified: date)
-            } catch { show(error); break }
+            if let name = target(url.lastPathComponent, choice, &taken) {
+                do {
+                    let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                    try await dav.upload(url, to: path + [name], modified: date)
+                } catch { show(error); break }
+            }
             uploading = (i + 1, files.count)
         }
         await load()
     }
 
+    /// A photo or video chosen in the picker: from the library with its original name and
+    /// date when Talon may read the photos, else the copy the picker gives.
+    private struct Picked {
+        let item: PhotosPickerItem
+        let resource: PHAssetResource?
+        let date: Date?
+        var name: String? { resource?.originalFilename }
+    }
+
     private func upload(photos picked: [PhotosPickerItem]) async {
+        let library = PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading
+        let list: [Picked] = picked.map { p in
+            if library, let id = p.itemIdentifier,
+               let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+               let r = PhotoBackup.original(asset) {
+                return Picked(item: p, resource: r, date: asset.creationDate)
+            }
+            return Picked(item: p, resource: nil, date: nil)
+        }
+        await upload(names: list.map(\.name)) { choice in await send(photos: list, choice) }
+    }
+
+    private func send(photos list: [Picked], _ choice: SameName) async {
         guard let dav else { return }
-        uploading = (0, picked.count)
+        var taken = Set((items ?? []).map(\.name))
+        uploading = (0, list.count)
         defer { uploading = nil }
-        for (i, p) in picked.enumerated() {
+        let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false)).replacingOccurrences(of: ":", with: "")
+        for (i, p) in list.enumerated() {
             do {
-                guard let data = try await p.loadTransferable(type: Data.self) else { continue }
-                let ext = p.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-                let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false)).replacingOccurrences(of: ":", with: "")
-                let name = "Photo \(stamp)-\(i + 1).\(ext)"
-                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
-                try data.write(to: tmp)
-                defer { try? FileManager.default.removeItem(at: tmp) }
-                try await dav.upload(tmp, to: path + [name])
+                var file: URL?
+                var name: String
+                var picked: PickedFile?
+                if p.resource == nil { picked = try? await p.item.loadTransferable(type: PickedFile.self) }
+                if let r = p.resource {
+                    name = r.originalFilename
+                    if let n = target(name, choice, &taken) {
+                        name = n
+                        file = try await PhotoBackup.export(r, name: n, keep: false)
+                    }
+                } else if let picked {
+                    // the picker's copy, streamed from its file
+                    let own = picked.url.lastPathComponent
+                    let ext = picked.url.pathExtension
+                    name = ext.isEmpty || own.count > 60 ? "Photo \(stamp)-\(i + 1)\(ext.isEmpty ? "" : "." + ext)" : own
+                    if let n = target(name, choice, &taken) {
+                        name = n
+                        file = picked.url
+                    } else {
+                        try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent())
+                    }
+                } else {
+                    let loaded = try await p.item.loadTransferable(type: Data.self)
+                    guard let data = loaded else { continue }
+                    let ext = p.item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                    name = "Photo \(stamp)-\(i + 1).\(ext)"
+                    if let n = target(name, choice, &taken) {
+                        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                        let tmp = dir.appendingPathComponent(n)
+                        try data.write(to: tmp)
+                        name = n
+                        file = tmp
+                    }
+                }
+                if let file {
+                    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+                    try await dav.upload(file, to: path + [name], modified: p.date)
+                }
             } catch { show(error); break }
-            uploading = (i + 1, picked.count)
+            uploading = (i + 1, list.count)
         }
         await load()
+    }
+
+    // MARK: file actions
+
+    private func rename(_ item: DavItem) async {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let dav, !name.isEmpty, !name.contains("/"), name != item.name else { return }
+        do {
+            try await dav.move(item, to: Array(item.path.dropLast()) + [name])
+            await load()
+        } catch { show(error) }
+    }
+
+    /// Moves or copies items into a folder; ones whose name is taken there are left as they are.
+    private func transfer(_ list: [DavItem], to dest: [String], copy: Bool) async {
+        guard let dav else { return }
+        working = copy ? "Copying…" : "Moving…"
+        defer { working = nil }
+        var taken: [String] = []
+        for item in list {
+            let parent = Array(item.path.dropLast())
+            if parent == dest && !copy { continue }          // already there
+            var name = item.name
+            if parent == dest {
+                // a copy in the same folder: "Name 2.ext"
+                var names = Set((items ?? []).map(\.name))
+                name = target(item.name, .keepBoth, &names) ?? item.name
+            }
+            do {
+                try await dav.move(item, to: dest + [name], copy: copy)
+            } catch DavError.http(412, _) {
+                taken.append(item.name)
+            } catch {
+                show(error)
+                break
+            }
+        }
+        selecting = false
+        selection = []
+        await load()
+        if !taken.isEmpty {
+            notice = taken.count == 1
+                ? "\u{201C}\(taken[0])\u{201D} was not \(copy ? "copied" : "moved"): something with this name is already there."
+                : "\(taken.count) items were not \(copy ? "copied" : "moved"): something with their names is already there."
+        }
+    }
+
+    private func delete(many list: [DavItem]) async {
+        guard let dav else { return }
+        working = "Deleting…"
+        defer { working = nil }
+        for item in list {
+            do { try await dav.delete(item) } catch { show(error); break }
+        }
+        selecting = false
+        selection = []
+        await load()
+        if showsBin { await countBin() }
+    }
+
+    /// Downloads files and offers them to other apps.
+    private func share(_ list: [DavItem]) async {
+        guard let dav, !list.isEmpty else { return }
+        working = list.count == 1 ? "Preparing \(list[0].name)…" : "Preparing \(list.count) files…"
+        defer { working = nil }
+        var urls: [URL] = []
+        for item in list {
+            do { urls.append(try await dav.download(item)) } catch { show(error); return }
+        }
+        sharing = SharedFiles(urls: urls)
+    }
+
+    /// Saves pictures and videos into the iPhone's photo library.
+    private func saveToPhotos(_ list: [DavItem]) async {
+        guard let dav, !list.isEmpty else { return }
+        var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .addOnly) }
+        guard status == .authorized || status == .limited else {
+            errorAlert = "Talon may not add to your photos. Allow it under Settings → Talon → Photos."
+            return
+        }
+        working = list.count == 1 ? "Saving \(list[0].name)…" : "Saving \(list.count) items…"
+        defer { working = nil }
+        var saved = 0
+        for item in list {
+            do {
+                let file = try await dav.download(item)
+                defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+                let video = FileThumb.isVideo(item.name)
+                try await PHPhotoLibrary.shared().performChanges {
+                    let r = PHAssetCreationRequest.forAsset()
+                    let o = PHAssetResourceCreationOptions()
+                    o.originalFilename = item.name
+                    r.addResource(with: video ? .video : .photo, fileURL: file, options: o)
+                    if let m = item.modified { r.creationDate = m }
+                }
+                saved += 1
+            } catch {
+                show(error)
+                break
+            }
+        }
+        selecting = false
+        selection = []
+        if saved > 0 { notice = saved == 1 ? "Saved to Photos." : "\(saved) items saved to Photos." }
     }
 
     private func show(_ error: Error) {
@@ -527,6 +840,11 @@ struct FileThumb: View {
 
     private static let pictures: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"]
     static func isPicture(_ name: String) -> Bool { pictures.contains((name as NSString).pathExtension.lowercased()) }
+    /// videos the iPhone plays (shown in the viewer, streamed from the NAS)
+    private static let videos: Set<String> = ["mov", "mp4", "m4v"]
+    static func isVideo(_ name: String) -> Bool { videos.contains((name as NSString).pathExtension.lowercased()) }
+    /// pictures and videos: shown in the viewer
+    static func isMedia(_ name: String) -> Bool { isPicture(name) || isVideo(name) }
     private var isPicture: Bool { Self.isPicture(item.name) }
 
     var body: some View {
@@ -561,5 +879,55 @@ struct ClearCover: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// What to do with an upload whose name is in the folder already.
+enum SameName { case keepBoth, replace, skip }
+
+/// Uploads waiting for the answer to "already here".
+struct Clash {
+    let count: Int
+    let run: (SameName) async -> Void
+}
+
+/// Items to move or copy, and which of the two.
+struct Moving: Identifiable {
+    let id = UUID()
+    let items: [DavItem]
+    let copy: Bool
+}
+
+/// Downloaded files for the share sheet.
+struct SharedFiles: Identifiable {
+    let id = UUID()
+    let urls: [URL]
+}
+
+/// The iPhone's share sheet (AirDrop, Messages, Save to Files…).
+struct ShareSheet: UIViewControllerRepresentable {
+    let urls: [URL]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: urls, applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// A photo or video from the picker as a file (not loaded into memory).
+struct PickedFile: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { received in try copy(received.file) }
+        FileRepresentation(importedContentType: .image) { received in try copy(received.file) }
+    }
+
+    /// The picker's file is only there during the import: a copy in a folder of its own.
+    private static func copy(_ file: URL) throws -> PickedFile {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent(file.lastPathComponent)
+        try FileManager.default.copyItem(at: file, to: dest)
+        return PickedFile(url: dest)
     }
 }

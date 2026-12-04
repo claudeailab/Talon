@@ -4,12 +4,45 @@ import UIKit
 
 /// Backs up the camera roll to a folder on the NAS: <folder>/<year>/<year-month>/<original file name>,
 /// the original files (HEIC, JPEG, MOV…) with their original dates. Photos already on
-/// the NAS are remembered, so each one is uploaded once.
+/// the NAS are remembered, so each one is uploaded once. Optionally also the moving part of
+/// Live Photos (IMG_0001.MOV next to IMG_0001.HEIC) and edited versions (IMG_E0001.HEIC).
 @MainActor
 final class PhotoBackup: ObservableObject {
     static let shared = PhotoBackup()
 
     enum State: Equatable { case idle, preparing, running, done, failed(String) }
+
+    /// Why backups can't run until the user does something: shown on the Photos tab and,
+    /// when it happens in the background, sent as a notification.
+    enum Problem: String, Codable {
+        case signIn, password, certificate
+
+        var title: String { "Backup paused" }
+        var text: String {
+            switch self {
+            case .signIn: return "The sign-in page in front of your NAS needs you again."
+            case .password: return "The NAS no longer accepts your password."
+            case .certificate: return "The NAS's certificate changed. Sign out and connect again to trust the new one."
+            }
+        }
+    }
+
+    /// A photo or video that was not backed up, and why. It is tried again on every backup.
+    struct Skip: Codable, Identifiable, Equatable {
+        let id: String              // the photo's id in the library
+        var name: String
+        var size: Int64
+        var reason: String
+        /// refused as too large (HTTP 413) by something between the iPhone and the NAS
+        var tooLarge: Bool
+        /// the address that refused it: not tried there again until "Try again now"
+        var at: String? = nil
+    }
+
+    /// What a backup without the app's screens did (the Shortcuts action, background runs).
+    enum QueueResult {
+        case queued(Int), nothingNew, off, busy, noFolder, noPro, noAccess, notSignedIn, failed(String)
+    }
 
     @Published var state: State = .idle
     @Published var done = 0
@@ -28,14 +61,28 @@ final class PhotoBackup: ObservableObject {
     @Published var videos: Bool = UserDefaults.standard.object(forKey: "backup.videos") as? Bool ?? true {
         didSet { UserDefaults.standard.set(videos, forKey: "backup.videos"); Task { await refreshCounts() } }
     }
+    /// also the moving part of Live Photos, as a .MOV next to the photo
+    @Published var livePhotos: Bool = UserDefaults.standard.bool(forKey: "backup.live") {
+        didSet { UserDefaults.standard.set(livePhotos, forKey: "backup.live"); Task { await refreshCounts() } }
+    }
+    /// also edited versions, next to the original (IMG_E0001.HEIC)
+    @Published var edited: Bool = UserDefaults.standard.bool(forKey: "backup.edited") {
+        didSet { UserDefaults.standard.set(edited, forKey: "backup.edited") }
+    }
     @Published var automatic: Bool = UserDefaults.standard.bool(forKey: "backup.auto") {
-        didSet { UserDefaults.standard.set(automatic, forKey: "backup.auto") }
+        didSet {
+            UserDefaults.standard.set(automatic, forKey: "backup.auto")
+            if automatic { Notifier.ask() }       // to say when a backup in the background is done or paused
+        }
     }
     @Published private(set) var lastRun: Date? = UserDefaults.standard.object(forKey: "backup.last") as? Date
     /// photos handed to iOS that it is still uploading in the background
     @Published private(set) var waiting = 0
+    @Published private(set) var skipped: [Skip] = PhotoBackup.loadSkipped()
+    @Published private(set) var problem: Problem? = UserDefaults.standard.string(forKey: "backup.problem").flatMap(Problem.init(rawValue:))
 
     private var task: Task<Void, Never>?
+    private var queueing = false
     private var uploaded: Set<String> = []
     private var storeKey = ""
     private var account: Account?
@@ -43,6 +90,10 @@ final class PhotoBackup: ObservableObject {
     var running: Bool { state == .preparing || state == .running }
 
     // MARK: what was uploaded, per NAS and folder
+    //
+    // Keys: the photo's id for the photo or video itself (as in earlier versions),
+    // "<id>#live" for the moving part of a Live Photo, "<id>#edit@<modified>" once its
+    // edited version was handled (none, or uploaded).
 
     private func storeURL(_ key: String) -> URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -67,7 +118,103 @@ final class PhotoBackup: ObservableObject {
     }
 
     private func save() {
+        guard !storeKey.isEmpty else { return }
         if let data = try? JSONEncoder().encode(Array(uploaded)) { try? data.write(to: storeURL(storeKey), options: .atomic) }
+    }
+
+    /// The photo's id from a key ("<id>#live" → "<id>").
+    nonisolated static func assetID(_ key: String) -> String {
+        key.components(separatedBy: "#").first ?? key
+    }
+
+    private static func liveKey(_ a: PHAsset) -> String { a.localIdentifier + "#live" }
+    private static func editKey(_ a: PHAsset) -> String {
+        a.localIdentifier + "#edit@" + String(Int(a.modificationDate?.timeIntervalSince1970 ?? 0))
+    }
+    private static func isLive(_ a: PHAsset) -> Bool { a.mediaType == .image && a.mediaSubtypes.contains(.photoLive) }
+
+    /// Something of this photo is still to be sent (the photo, its Live Photo video, its edit).
+    private func needsWork(_ a: PHAsset) -> Bool {
+        if !uploaded.contains(a.localIdentifier) { return true }
+        if livePhotos, Self.isLive(a), !uploaded.contains(Self.liveKey(a)) { return true }
+        if edited, a.hasAdjustments, !uploaded.contains(Self.editKey(a)) { return true }
+        return false
+    }
+
+    /// Everything of this photo that is wanted is on the NAS (for the counts).
+    private func isBackedUp(_ a: PHAsset) -> Bool {
+        uploaded.contains(a.localIdentifier) && (!livePhotos || !Self.isLive(a) || uploaded.contains(Self.liveKey(a)))
+    }
+
+    // MARK: skipped photos and problems
+
+    private static func loadSkipped() -> [Skip] {
+        guard let d = UserDefaults.standard.data(forKey: "backup.skipped") else { return [] }
+        return (try? JSONDecoder().decode([Skip].self, from: d)) ?? []
+    }
+
+    private func saveSkipped() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(skipped), forKey: "backup.skipped")
+    }
+
+    private func skip(_ s: Skip) {
+        if let i = skipped.firstIndex(where: { $0.id == s.id }) { skipped[i] = s } else { skipped.append(s) }
+        saveSkipped()
+    }
+
+    private func unskip(_ id: String) {
+        guard skipped.contains(where: { $0.id == id }) else { return }
+        skipped.removeAll { $0.id == id }
+        saveSkipped()
+    }
+
+    /// A background upload was refused as too large (BackgroundUploader).
+    func markSkipped(_ key: String, name: String, size: Int64, tooLarge: Bool, at address: URL?) {
+        skip(Skip(id: Self.assetID(key), name: name, size: size, reason: Self.tooLargeText(account ?? SavedAccount.load(), address),
+                  tooLarge: tooLarge, at: address.map(Self.addressKey)))
+        waiting = max(0, waiting - 1)
+    }
+
+    /// scheme, host and port of an address (where a file was refused)
+    nonisolated static func addressKey(_ url: URL) -> String {
+        "\(url.scheme?.lowercased() ?? "")://\(url.host?.lowercased() ?? ""):\(url.port ?? 0)"
+    }
+
+    private static func tooLargeText(_ a: Account?, _ address: URL?) -> String {
+        let place = address?.host.map { " at \($0)" } ?? ""
+        if a?.second != nil {
+            return "Refused as too large (HTTP 413) by the server or service\(place). It is sent over your other address when Talon uses it."
+        }
+        return "Refused as too large (HTTP 413) by the server or service\(place). If your NAS has another address, add it under Settings → Home & away."
+    }
+
+    /// Why a photo was skipped, or nil when the error stops the whole backup (the NAS can't
+    /// be reached, the password or sign-in is no longer valid…).
+    private func skipReason(_ error: Error) -> (String, Bool)? {
+        if Task.isCancelled || error is CancellationError || (error as? URLError) != nil { return nil }
+        if case DavError.http(413, _) = error { return (Self.tooLargeText(account, nil), true) }
+        if error is DavError { return nil }
+        // the photo could not be read from the library (e.g. not downloaded from iCloud)
+        return ("Could not be read from the photo library (\(error.localizedDescription)). Tried again next time.", false)
+    }
+
+    /// Remembers a problem that needs the user (and tells them when the app is not open).
+    func report(_ error: Error) {
+        switch error {
+        case DavError.signIn(denied: false): setProblem(.signIn)
+        case DavError.http(401, _): setProblem(.password)
+        case DavError.untrusted: setProblem(.certificate)
+        default: break
+        }
+    }
+
+    func setProblem(_ p: Problem?) {
+        guard p != problem else { return }
+        problem = p
+        UserDefaults.standard.set(p?.rawValue, forKey: "backup.problem")
+        if let p, UIApplication.shared.applicationState != .active {
+            Notifier.post(id: "backup.problem", title: p.title, body: p.text + " Open Talon to continue.")
+        }
     }
 
     // MARK: counts
@@ -94,21 +241,29 @@ final class PhotoBackup: ObservableObject {
         }
         let all = assets()
         inLibrary = all.count
-        backedUp = all.filter { uploaded.contains($0.localIdentifier) }.count
+        backedUp = all.filter { isBackedUp($0) }.count
+        // photos deleted from the library meanwhile are no longer listed as skipped
+        if !skipped.isEmpty {
+            let ids = Set(all.map(\.localIdentifier))
+            let kept = skipped.filter { ids.contains($0.id) }
+            if kept.count != skipped.count { skipped = kept; saveSkipped() }
+        }
         waiting = await BackgroundUploader.shared.pendingAssets().count
     }
 
-    /// A background upload finished (BackgroundUploader): the photo is on the NAS.
-    func markUploaded(_ id: String, store: String) {
+    /// A background upload finished (BackgroundUploader): that part of the photo is on the NAS.
+    func markUploaded(_ key: String, store: String) {
         if store == storeKey {
-            if uploaded.insert(id).inserted { backedUp += 1 }
+            uploaded.insert(key)
             waiting = max(0, waiting - 1)
             save()
-            return
+            Task { await refreshCounts() }
+        } else {
+            var ids = Set((try? JSONDecoder().decode([String].self, from: Data(contentsOf: storeURL(store)))) ?? [])
+            ids.insert(key)
+            if let data = try? JSONEncoder().encode(Array(ids)) { try? data.write(to: storeURL(store), options: .atomic) }
         }
-        var ids = Set((try? JSONDecoder().decode([String].self, from: Data(contentsOf: storeURL(store)))) ?? [])
-        ids.insert(id)
-        if let data = try? JSONEncoder().encode(Array(ids)) { try? data.write(to: storeURL(store), options: .atomic) }
+        if !key.contains("#") { unskip(key) }
     }
 
     static func authorize() async -> Bool {
@@ -118,18 +273,42 @@ final class PhotoBackup: ObservableObject {
         return await PHPhotoLibrary.requestAuthorization(for: .readWrite).allowsReading
     }
 
-    // MARK: running
+    /// Photos still to do: not done, not being uploaded by iOS now, and not one that the
+    /// address in use refused as too large (tried there again only with "Try again now").
+    private func todo(_ client: DavClient, retrySkipped: Bool) async -> [PHAsset] {
+        let pending = Set(await BackgroundUploader.shared.pendingAssets().map { Self.assetID($0) })
+        let here = Self.addressKey(client.base)
+        let tooLarge = retrySkipped ? Set<String>() : Set(skipped.filter { $0.tooLarge && $0.at == here }.map(\.id))
+        return assets().filter { !pending.contains($0.localIdentifier) && !tooLarge.contains($0.localIdentifier) && needsWork($0) }
+    }
 
-    func start(_ client: DavClient) {
-        guard !running, !folder.isEmpty, Pro.shared.active else { return }
-        task = Task { await run(client) }
+    // MARK: running ("Back up now", and each time the app opens with Backup Automatically)
+
+    func start(_ client: DavClient, retrySkipped: Bool = false) {
+        guard !running, !queueing, !folder.isEmpty, Pro.shared.active else { return }
+        task = Task { await run(client, retrySkipped: retrySkipped) }
     }
 
     func stop() {
         task?.cancel()
     }
 
-    private func run(_ client: DavClient) async {
+    /// The app goes to the background during a backup: it stops here, and what is left is
+    /// handed to iOS, which uploads it in the background (as many as can be prepared in the
+    /// time iOS gives; the rest follow on the next backup).
+    func handOff() {
+        guard running, let old = task else { return }
+        let bg = BackgroundTime()
+        let work = Task { @MainActor in
+            old.cancel()
+            await old.value
+            _ = await self.queueNewPhotos(until: Date().addingTimeInterval(20), force: true)
+            bg.end()
+        }
+        bg.begin("Photo backup hand-off") { work.cancel() }
+    }
+
+    private func run(_ client: DavClient, retrySkipped: Bool) async {
         state = .preparing
         done = 0
         current = ""
@@ -141,33 +320,44 @@ final class PhotoBackup: ObservableObject {
         load(client.account)
         // the folder is there, and the NAS's date format is known
         do { _ = try await client.list(folder) } catch {
+            report(error)
             state = .failed(error.localizedDescription)
             return
         }
+        setProblem(nil)
         let format = client.dateFormat
-        let pending = await BackgroundUploader.shared.pendingAssets()
-        let todo = assets().filter { !uploaded.contains($0.localIdentifier) && !pending.contains($0.localIdentifier) }
-        total = todo.count
+        let list = await todo(client, retrySkipped: retrySkipped)
+        total = list.count
         state = .running
-        // keep going for a while when the app goes to the background, and keep the screen on
+        // keep the screen on; if the app is left, handOff() passes the rest to iOS
         UIApplication.shared.isIdleTimerDisabled = true
-        var bg = UIApplication.shared.beginBackgroundTask(withName: "Photo backup") {}
+        let bg = BackgroundTime()
+        bg.begin("Photo backup") { [weak self] in self?.task?.cancel() }
         defer {
             UIApplication.shared.isIdleTimerDisabled = false
-            UIApplication.shared.endBackgroundTask(bg)
-            bg = .invalid
+            bg.end()
         }
         var made = Set<String>()
         do {
-            for asset in todo {
+            for asset in list {
                 try Task.checkCancellation()
-                if let job = try await prepare(asset, client, format, &made, keep: false) {
-                    defer { try? FileManager.default.removeItem(at: job.file.deletingLastPathComponent()) }
-                    try await client.upload(job.file, to: job.path, modified: job.date)
+                var sending: Job?
+                do {
+                    let jobs = try await prepare(asset, client, format, &made, keep: false)
+                    defer { for j in jobs { try? FileManager.default.removeItem(at: j.file.deletingLastPathComponent()) } }
+                    for job in jobs {
+                        sending = job
+                        try await client.upload(job.file, to: job.path, modified: job.date)
+                        uploaded.insert(job.key)
+                    }
+                    if !needsWork(asset) { unskip(asset.localIdentifier) }
+                } catch {
+                    guard let why = skipReason(error) else { throw error }
+                    skip(Skip(id: asset.localIdentifier, name: sending?.name ?? Self.original(asset)?.originalFilename ?? "Photo",
+                              size: sending?.size ?? 0, reason: why.1 ? Self.tooLargeText(account, client.base) : why.0,
+                              tooLarge: why.1, at: why.1 ? Self.addressKey(client.base) : nil))
                 }
-                uploaded.insert(asset.localIdentifier)
                 done += 1
-                backedUp += 1
                 if done % 10 == 0 { save() }
             }
             save()
@@ -179,59 +369,86 @@ final class PhotoBackup: ObservableObject {
             state = .idle
         } catch {
             save()
-            state = (error as? URLError)?.code == .cancelled ? .idle : .failed(error.localizedDescription)
+            if Task.isCancelled {
+                state = .idle
+            } else {
+                report(error)
+                state = .failed(error.localizedDescription)
+            }
         }
         current = ""
+        await refreshCounts()
     }
 
     // MARK: without opening the app
 
     /// Finds new photos and hands them to iOS, which uploads them even after the app is
-    /// closed. Called by iOS in the background (at night, while charging) and by the
-    /// Shortcuts action "Backup Photos"; stops at the deadline. Returns how many were queued.
-    func queueNewPhotos(until deadline: Date, force: Bool = false) async -> Int {
-        guard force || automatic, !folder.isEmpty, !running, Pro.shared.active,
-              PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading,
-              let client = SavedAccount.client() else { return 0 }
+    /// closed. Called by iOS in the background (at night, while charging), by the Shortcuts
+    /// action "Backup Photos" and when the app is left during a backup; stops at the deadline.
+    func queueNewPhotos(until deadline: Date, force: Bool = false) async -> QueueResult {
+        guard force || automatic else { return .off }
+        guard Pro.shared.active else { return .noPro }
+        guard !folder.isEmpty else { return .noFolder }
+        guard !running, !queueing else { return .busy }
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading else { return .noAccess }
+        queueing = true
+        defer { queueing = false }
+        guard let client = await SavedAccount.client() else { return .notSignedIn }
+        defer { client.close() }
         account = client.account
         load(client.account)
-        do { _ = try await client.list(folder) } catch { return 0 }
+        do { _ = try await client.list(folder) } catch {
+            report(error)
+            return .failed(error.localizedDescription)
+        }
+        setProblem(nil)
         let format = client.dateFormat
-        let pending = await BackgroundUploader.shared.pendingAssets()
-        let todo = assets().filter { !uploaded.contains($0.localIdentifier) && !pending.contains($0.localIdentifier) }
+        let pendingBefore = await BackgroundUploader.shared.pendingAssets().count
+        let list = await todo(client, retrySkipped: false)
         var made = Set<String>()
         var queued = 0
-        for asset in todo {
+        for asset in list {
             if Date() > deadline || Task.isCancelled || queued >= 500 { break }
             do {
-                guard let job = try await prepare(asset, client, format, &made, keep: true) else { continue }
-                BackgroundUploader.shared.enqueue(job.file, request: client.uploadRequest(job.path, modified: job.date),
-                                                  asset: asset.localIdentifier, store: storeKey)
-                queued += 1
+                let jobs = try await prepare(asset, client, format, &made, keep: true)
+                for job in jobs {
+                    BackgroundUploader.shared.enqueue(job.file, request: client.uploadRequest(job.path, modified: job.date),
+                                                      asset: job.key, store: storeKey)
+                    queued += 1
+                }
             } catch {
+                if let why = skipReason(error) {
+                    skip(Skip(id: asset.localIdentifier, name: Self.original(asset)?.originalFilename ?? "Photo",
+                              size: 0, reason: why.0, tooLarge: why.1))
+                    continue
+                }
+                report(error)
                 break
             }
         }
         save()
         current = ""
-        waiting = pending.count + queued
+        waiting = pendingBefore + queued
         if queued > 0 {
             lastRun = Date()
             UserDefaults.standard.set(lastRun, forKey: "backup.last")
         }
-        return queued
+        return queued > 0 ? .queued(queued) : .nothingNew
     }
 
-    private struct Job { let file: URL; let path: [String]; let date: Date }
+    private struct Job { let file: URL; let path: [String]; let date: Date; let key: String; let name: String; let size: Int64 }
 
-    /// Makes the photo's folders and copies it out of the library. nil when the NAS has it
-    /// already (it then counts as backed up), else the file and where it goes.
+    /// Makes the photo's folders and copies what is still to be sent out of the library: the
+    /// photo or video, and when chosen its Live Photo video and its edited version. Parts the
+    /// NAS has already count as backed up; returns the files to upload.
     private func prepare(_ asset: PHAsset, _ client: DavClient, _ format: String, _ made: inout Set<String>,
-                         keep: Bool) async throws -> Job? {
-        guard let resource = Self.original(asset) else {
-            uploaded.insert(asset.localIdentifier)
-            return nil
+                         keep: Bool) async throws -> [Job] {
+        let id = asset.localIdentifier
+        guard let main = Self.original(asset) else {
+            uploaded.insert(id)                       // nothing that can be copied
+            return []
         }
+        let resources = PHAssetResource.assetResources(for: asset)
         let date = asset.creationDate ?? Date()
         let year = String(Calendar.current.component(.year, from: date))
         let dir = folder + [year, Self.monthFolder(date, format: format)]
@@ -240,33 +457,85 @@ final class PhotoBackup: ObservableObject {
             let key = p.joined(separator: "/")
             if !made.contains(key) { try await client.makeFolder(p); made.insert(key) }
         }
-        current = resource.originalFilename
-        let file = try await Self.export(resource, keep: keep)
-        let size = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber)?.int64Value
-        let name = resource.originalFilename
-        var target = dir + [name]
-        if let there = try await client.size(of: target) {
-            // the same photo is there already, or a different one with the same name
-            // (another phone, a reset counter): that one gets the photo's own tag
-            let ext = (name as NSString).pathExtension
-            let base = (name as NSString).deletingPathExtension
-            let tag = String(asset.localIdentifier.prefix(8))
-            let other = dir + [ext.isEmpty ? "\(base)-\(tag)" : "\(base)-\(tag).\(ext)"]
-            var same = there == size
-            if !same { same = try await client.size(of: other) == size }
-            if same {
-                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
-                uploaded.insert(asset.localIdentifier)
-                return nil
+        var jobs: [Job] = []
+        do {
+            if !uploaded.contains(id) {
+                let job = try await place(main, as: main.originalFilename, in: dir, key: id, asset: asset, client: client, keep: keep, date: date)
+                if let job { jobs.append(job) }
             }
-            target = other
+            if livePhotos, Self.isLive(asset), !uploaded.contains(Self.liveKey(asset)) {
+                if let video = resources.first(where: { $0.type == .pairedVideo }) {
+                    let job = try await place(video, as: video.originalFilename, in: dir, key: Self.liveKey(asset),
+                                              asset: asset, client: client, keep: keep, date: date)
+                    if let job { jobs.append(job) }
+                } else {
+                    uploaded.insert(Self.liveKey(asset))  // no video part
+                }
+            }
+            if edited, asset.hasAdjustments, !uploaded.contains(Self.editKey(asset)) {
+                let want: PHAssetResourceType = asset.mediaType == .video ? .fullSizeVideo : .fullSizePhoto
+                if main.type != want, let edit = resources.first(where: { $0.type == want }) {
+                    let job = try await place(edit, as: Self.editedName(main.originalFilename, edit.originalFilename), in: dir,
+                                              key: Self.editKey(asset), asset: asset, client: client, keep: keep, date: date)
+                    if let job { jobs.append(job) }
+                } else {
+                    uploaded.insert(Self.editKey(asset))  // no edited file
+                }
+            }
+        } catch {
+            for j in jobs { try? FileManager.default.removeItem(at: j.file.deletingLastPathComponent()) }
+            throw error
         }
-        return Job(file: file, path: target, date: date)
+        return jobs
+    }
+
+    /// One file of a photo: copied out of the library and given its place on the NAS. nil
+    /// when the NAS has it already. A different file with the same name there (another
+    /// phone, a reset counter) makes this one get the photo's own tag in its name.
+    private func place(_ resource: PHAssetResource, as name: String, in dir: [String], key: String, asset: PHAsset,
+                       client: DavClient, keep: Bool, date: Date) async throws -> Job? {
+        current = name
+        let file = try await Self.export(resource, name: name, keep: keep)
+        let size = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber)?.int64Value
+        var target = dir + [name]
+        do {
+            let existing = try await client.size(of: target)
+            if let there = existing {
+                let ext = (name as NSString).pathExtension
+                let base = (name as NSString).deletingPathExtension
+                let tag = String(asset.localIdentifier.prefix(8))
+                let other = dir + [ext.isEmpty ? "\(base)-\(tag)" : "\(base)-\(tag).\(ext)"]
+                var same = there == size
+                if !same {
+                    let otherSize = try await client.size(of: other)
+                    same = otherSize == size
+                }
+                if same {
+                    try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+                    uploaded.insert(key)
+                    return nil
+                }
+                target = other
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            throw error
+        }
+        return Job(file: file, path: target, date: date, key: key, name: name, size: size ?? 0)
+    }
+
+    /// IMG_0001.HEIC edited → IMG_E0001.HEIC (as Photos names it when exporting), else "name (edited)".
+    nonisolated static func editedName(_ original: String, _ editedFile: String) -> String {
+        let base = (original as NSString).deletingPathExtension
+        var ext = (editedFile as NSString).pathExtension
+        if ext.isEmpty { ext = (original as NSString).pathExtension }
+        let name = base.hasPrefix("IMG_") ? "IMG_E" + base.dropFirst(4) : base + " (edited)"
+        return ext.isEmpty ? name : name + "." + ext
     }
 
     /// The month's folder, written like Settings → Date format on the NAS without the day:
     /// dd-mm-yyyy → 11-2026, dd.mm.yyyy → 11.2026, yyyy-mm-dd → 2026-11 ("/" becomes "-").
-    static func monthFolder(_ date: Date, format: String) -> String {
+    nonisolated static func monthFolder(_ date: Date, format: String) -> String {
         let c = Calendar.current.dateComponents([.year, .month], from: date)
         let y = String(format: "%04d", c.year ?? 0)
         let m = String(format: "%02d", c.month ?? 0)
@@ -278,30 +547,55 @@ final class PhotoBackup: ObservableObject {
     }
 
     /// The original photo or video (not an edited version, not the video half of a Live Photo).
-    private static func original(_ asset: PHAsset) -> PHAssetResource? {
+    nonisolated static func original(_ asset: PHAsset) -> PHAssetResource? {
         let r = PHAssetResource.assetResources(for: asset)
         let want: [PHAssetResourceType] = asset.mediaType == .video ? [.video, .fullSizeVideo] : [.photo, .fullSizePhoto]
         for t in want { if let x = r.first(where: { $0.type == t }) { return x } }
         return r.first
     }
 
-    /// Copies the file out of the photo library (downloading it from iCloud when needed).
+    /// Copies a file out of the photo library (downloading it from iCloud when needed).
     /// keep: for a background upload, in a folder iOS does not clean up meanwhile.
-    private static func export(_ resource: PHAssetResource, keep: Bool) async throws -> URL {
+    nonisolated static func export(_ resource: PHAssetResource, name: String, keep: Bool) async throws -> URL {
         let base = keep
             ? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("uploads", isDirectory: true)
             : FileManager.default.temporaryDirectory
         let dir = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent(resource.originalFilename)
+        let url = dir.appendingPathComponent(name)
         let opts = PHAssetResourceRequestOptions()
         opts.isNetworkAccessAllowed = true
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: opts) { error in
-                if let error { c.resume(throwing: error) } else { c.resume() }
+        do {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: opts) { error in
+                    if let error { c.resume(throwing: error) } else { c.resume() }
+                }
             }
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw error
         }
         return url
+    }
+}
+
+/// Time iOS gives the app to finish work after it was left, ended exactly once (iOS closes
+/// the app when it is not ended in time).
+@MainActor
+final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    func begin(_ name: String, onExpire: @escaping () -> Void) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            onExpire()
+            self?.end()
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 

@@ -76,12 +76,14 @@ Talon is the companion app for Talon, the free, open-source NAS software for Ras
 
 • Browse the shared folders on your NAS, with picture previews
 • Open, preview and share files: photos, videos, PDFs, documents
-• Upload files and photos, create folders
+• Upload files and photos with their original names and dates, create folders
+• Rename, move, copy, share and save to Photos, also several at once
+• Videos play straight from your NAS
 • Search your files by name
 • Back up your camera roll to a folder on your NAS, sorted by year and month, with the original files and dates
-• Automatic backup in the background
+• Automatic backup in the background, with Live Photos and edits if you like
 • Recently deleted: restore files you deleted, for 30 days
-• Works at home and away, also behind tunnels and sign-in pages
+• Works at home and away, also behind tunnels and sign-in pages, and switches between your home and internet address by itself
 
 Your files go straight between your iPhone and your own NAS over HTTPS. No account with us, no cloud, no tracking.
 
@@ -177,6 +179,23 @@ from Apple appear under **App Review** (you also get an email); after changing N
 **Update Review** on the version page and **Resubmit to App Review** on the submission page.
 
 ## Next versions
+
+**What's New in 1.2** (4000 characters max):
+
+```
+• Videos play straight from your NAS, no waiting for the download
+• Select several files: share, save to Photos, move, copy or delete them together
+• Rename, move and copy files and folders; save pictures and videos to Photos
+• Uploaded photos keep their original names and dates
+• Same name already there? Choose Keep both, Replace or Skip
+• Home & away: add your NAS's second address and Talon picks the right one at home and away
+• Photo backup skips files it can't send and goes on; see them under Not backed up
+• Leave the app during a backup: iOS finishes it in the background
+• Notifications when a background backup is done or needs you
+• New options: Backup Live Photos and Backup Edited Versions
+• Password changed on the NAS? Enter the new one, no need to sign out
+• A Shortcuts button on the Photos tab, and "Backup Photos" shows up in Shortcuts right after installing
+```
 
 1. Raise `MARKETING_VERSION` in `ios/project.yml` (e.g. 1.1); the build number comes from CI.
 2. Push the change, then (when the owner says so) start the upload (step 4).

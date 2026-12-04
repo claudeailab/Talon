@@ -10,16 +10,31 @@ struct BackupPhotosIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let backup = PhotoBackup.shared
-        if !Pro.shared.active {
-            return .result(dialog: "Photo backup needs Talon Pro. Open Talon → Photos to subscribe.")
+        let result = await PhotoBackup.shared.queueNewPhotos(until: Date().addingTimeInterval(20), force: true)
+        return .result(dialog: "\(Self.text(result))")
+    }
+
+    /// What happened, in words: nothing is said to be backed up that was not.
+    @MainActor
+    static func text(_ result: PhotoBackup.QueueResult) -> String {
+        switch result {
+        case .queued(let n):
+            return n == 1 ? "Sending 1 new file to your NAS. iOS uploads it in the background."
+                          : "Sending \(n) new files to your NAS. iOS uploads them in the background."
+        case .nothingNew:
+            let skipped = PhotoBackup.shared.skipped.count
+            return skipped == 0 ? "Everything is backed up already."
+                                : "No new photos to send. \(skipped) could not be sent; open Talon → Photos to see why."
+        case .off: return "Photo backup is off."
+        case .busy: return "A backup is running already."
+        case .noFolder: return "Choose a backup folder in Talon first (Photos → Folder)."
+        case .noPro: return "Photo backup needs Talon Pro. Open Talon → Photos to subscribe."
+        case .noAccess: return "Talon may not read your photos. Allow it under Settings → Privacy & Security → Photos."
+        case .notSignedIn: return "Talon is not connected to a NAS. Open Talon to connect."
+        case .failed(let message):
+            if let p = PhotoBackup.shared.problem { return "\(p.title): \(p.text) Open Talon to continue." }
+            return "Backup failed: \(message)"
         }
-        if backup.folder.isEmpty {
-            return .result(dialog: "Choose a backup folder in Talon first (Photos → Folder).")
-        }
-        let n = await backup.queueNewPhotos(until: Date().addingTimeInterval(20), force: true)
-        if n == 0 { return .result(dialog: "No new photos to back up.") }
-        return .result(dialog: "Backing up \(n) new photo\(n == 1 ? "" : "s").")
     }
 }
 

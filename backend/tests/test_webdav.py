@@ -216,3 +216,14 @@ def test_real_visitor_address_behind_a_tunnel():
     # rubbish in the header is ignored
     assert real_ip(req("127.0.0.1", cf_connecting_ip="<script>")) == "127.0.0.1"
     assert not via_tunnel(req("192.168.1.5"))
+
+
+def test_same_nas_id_on_every_answer(client):
+    """The iPhone app compares X-Talon-Id on its home and away addresses before signing in."""
+    client.post("/api/services/webdav/enable")
+    first = client.request("OPTIONS", "/dav/")
+    nid = first.headers.get("X-Talon-Id")
+    assert nid and len(nid) == 32
+    assert client.request("PROPFIND", "/dav/", headers=_auth()).headers["X-Talon-Id"] == nid
+    assert client.request("PROPFIND", "/dav/", headers=_auth(pw="wrong")).headers["X-Talon-Id"] == nid
+    assert client.app.state.nas.state.get("nas_id") == nid

@@ -1,6 +1,9 @@
+import AVFoundation
+import AVKit
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Full-screen pictures of a folder: swipe left or right for the next or previous one,
+/// Full-screen pictures and videos of a folder: swipe left or right for the next or previous one,
 /// swipe down to close, pinch or double-tap to zoom, tap to show or hide the controls.
 /// The small preview from the NAS shows at once; the original replaces it when it has loaded.
 struct ImageViewer: View {
@@ -21,10 +24,15 @@ struct ImageViewer: View {
             Color.black.opacity(1 - progress).ignoresSafeArea()
             TabView(selection: $index) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                    ZoomablePhoto(item: item, zoomed: i == index ? $zoomed : .constant(false),
-                                  onTap: { withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() } },
-                                  onLoaded: { files[item.id] = $0 })
-                        .tag(i)
+                    if FileThumb.isVideo(item.name) {
+                        StreamingVideo(item: item, active: i == index)
+                            .tag(i)
+                    } else {
+                        ZoomablePhoto(item: item, zoomed: i == index ? $zoomed : .constant(false),
+                                      onTap: { withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() } },
+                                      onLoaded: { files[item.id] = $0 })
+                            .tag(i)
+                    }
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -201,5 +209,143 @@ private struct ZoomablePhoto: View {
         } catch {
             failed = true
         }
+    }
+}
+
+/// A video on the NAS, played while it loads: the player asks for the parts it needs
+/// (Range requests), through the app's own connection (its sign-in and trusted certificate).
+private struct StreamingVideo: View {
+    let item: DavItem
+    let active: Bool
+    @Environment(\.dav) private var dav
+    @State private var stream: VideoStream?
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        ZStack {
+            Color.clear
+            if let player {
+                VideoPlayer(player: player)
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .onAppear {
+            guard player == nil, let dav else { return }
+            // sound also with the ring/silent switch on silent, like the Photos app
+            try? AVAudioSession.sharedInstance().setCategory(.playback)
+            let s = VideoStream(client: dav, item: item)
+            stream = s
+            player = AVPlayer(playerItem: AVPlayerItem(asset: s.asset))
+            if active { player?.play() }
+        }
+        .onDisappear {
+            player?.pause()
+            player = nil
+            stream?.close()
+            stream = nil
+        }
+        .onChange(of: active) { a in
+            if a { player?.play() } else { player?.pause() }
+        }
+    }
+}
+
+/// Feeds AVPlayer from the NAS: each part the player asks for becomes a Range request.
+final class VideoStream: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDelegate {
+    let asset: AVURLAsset
+    private let client: DavClient
+    private let path: [String]
+    private let type: String
+    private let queue = DispatchQueue(label: "talon.video")
+    private var session: URLSession!
+    /// open requests by task (used on `queue` only)
+    private var loading: [Int: AVAssetResourceLoadingRequest] = [:]
+    private var tasks: [Int: URLSessionDataTask] = [:]
+
+    init(client: DavClient, item: DavItem) {
+        self.client = client
+        path = item.path
+        type = UTType(filenameExtension: (item.name as NSString).pathExtension.lowercased())?.identifier ?? UTType.movie.identifier
+        var c = URLComponents(url: client.url(item.path), resolvingAgainstBaseURL: false)
+        c?.scheme = "talon-stream"          // not http(s), so the player asks this class for the bytes
+        asset = AVURLAsset(url: c?.url ?? client.url(item.path))
+        super.init()
+        let ops = OperationQueue()
+        ops.underlyingQueue = queue
+        ops.maxConcurrentOperationCount = 1
+        session = URLSession(configuration: .default, delegate: self, delegateQueue: ops)
+        asset.resourceLoader.setDelegate(self, queue: queue)
+    }
+
+    func close() {
+        session.invalidateAndCancel()
+    }
+
+    func resourceLoader(_ resourceLoader: AVAssetResourceLoader,
+                        shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
+        var r = client.fileRequest(path)
+        if let d = loadingRequest.dataRequest {
+            let start = d.requestedOffset
+            if d.requestsAllDataToEndOfResource {
+                r.setValue("bytes=\(start)-", forHTTPHeaderField: "Range")
+            } else {
+                r.setValue("bytes=\(start)-\(start + Int64(d.requestedLength) - 1)", forHTTPHeaderField: "Range")
+            }
+        } else {
+            r.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        }
+        let task = session.dataTask(with: r)
+        loading[task.taskIdentifier] = loadingRequest
+        tasks[task.taskIdentifier] = task
+        task.resume()
+        return true
+    }
+
+    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, didCancel loadingRequest: AVAssetResourceLoadingRequest) {
+        for (id, r) in loading where r === loadingRequest {
+            tasks[id]?.cancel()
+            loading[id] = nil
+            tasks[id] = nil
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let req = loading[dataTask.taskIdentifier] else { completionHandler(.cancel); return }
+        guard let h = response as? HTTPURLResponse, h.statusCode == 206 || h.statusCode == 200 else {
+            req.finishLoading(with: DavError.http((response as? HTTPURLResponse)?.statusCode ?? 0, ""))
+            loading[dataTask.taskIdentifier] = nil
+            completionHandler(.cancel)
+            return
+        }
+        if let info = req.contentInformationRequest {
+            info.contentType = type
+            info.isByteRangeAccessSupported = h.statusCode == 206
+            // "bytes 0-1/123456" → 123456
+            if let range = h.value(forHTTPHeaderField: "Content-Range"), let total = range.split(separator: "/").last.flatMap({ Int64($0) }) {
+                info.contentLength = total
+            } else {
+                info.contentLength = h.expectedContentLength
+            }
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        loading[dataTask.taskIdentifier]?.dataRequest?.respond(with: data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let req = loading[task.taskIdentifier] else { return }
+        loading[task.taskIdentifier] = nil
+        tasks[task.taskIdentifier] = nil
+        if let error { req.finishLoading(with: error) } else { req.finishLoading() }
+    }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let (disposition, credential) = client.evaluate(challenge)
+        completionHandler(disposition, credential)
     }
 }

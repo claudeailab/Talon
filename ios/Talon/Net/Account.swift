@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Security
 
 /// The NAS this app is connected to. The password is kept in the Keychain.
@@ -8,8 +9,37 @@ struct Account: Codable, Equatable {
     var user: String
     /// SHA-256 fingerprint of the NAS's own certificate, trusted by the user ("AB:CD:…")
     var pin: String?
+    /// a second address of the same NAS (home network or internet); nil when there is one
+    var second: URL?
+    /// the certificate trusted for the second address (nil when the phone trusts it already)
+    var secondPin: String?
+    /// the NAS's id (X-Talon-Id), the same on both addresses
+    var nasID: String?
 
     var host: String { server.host ?? server.absoluteString }
+
+    /// the trusted certificate for one of the two addresses
+    func pin(for url: URL) -> String? {
+        if let second, Account.same(url, second) { return secondPin }
+        return pin
+    }
+
+    /// the address used at home (on the NAS's own network) and the one used elsewhere
+    var homeAddress: URL { guard let second else { return server }; return Account.isLocal(second) && !Account.isLocal(server) ? second : server }
+    var awayAddress: URL? { guard let second else { return nil }; return Account.same(homeAddress, server) ? second : server }
+
+    static func same(_ a: URL, _ b: URL) -> Bool {
+        a.host?.lowercased() == b.host?.lowercased() && a.port == b.port && a.scheme?.lowercased() == b.scheme?.lowercased()
+    }
+
+    /// an address on a home network: a private IP address, name.local or a name without dots
+    static func isLocal(_ url: URL) -> Bool {
+        guard let h = url.host?.lowercased() else { return false }
+        if h.hasSuffix(".local") || !h.contains(".") { return true }
+        let p = h.split(separator: ".").compactMap { Int($0) }
+        guard p.count == 4 else { return false }
+        return p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && (16...31).contains(p[1])) || (p[0] == 169 && p[1] == 254)
+    }
 
     /// "192.168.1.50", "nas.local:8443", "https://nas.example.com/" → a clean https URL.
     static func normalize(_ text: String) -> URL? {
@@ -133,58 +163,138 @@ final class Session: ObservableObject {
     @Published private(set) var access = GatePass.load()
     /// the sign-in page in front of the NAS asked for a sign-in (none yet, or it expired)
     @Published var signInPrompt = false
+    /// the address whose sign-in page asked (the away address)
+    @Published private(set) var gateURL: URL?
+    /// the NAS no longer accepts the saved password
+    @Published var passwordPrompt = false
     /// app tokens for the sign-in page in front of the NAS (Settings → Advanced)
     @Published private(set) var tokens = SignInToken.load()
+    /// the address in use now: the home or the away address
+    @Published private(set) var route: URL?
+    private var monitor: NWPathMonitor?
+    private var routeCheck: Task<Void, Never>?
 
     init() {
-        if let data = UserDefaults.standard.data(forKey: "account"),
-           let a = try? JSONDecoder().decode(Account.self, from: data),
-           let pw = Keychain.get("password") {
+        if let a = SavedAccount.load(), let pw = Keychain.get("password") {
             account = a
-            client = makeClient(a, pw)
+            // the address used last time, until the check below has picked the best one
+            let last = UserDefaults.standard.string(forKey: "route.last").flatMap(URL.init(string:))
+            let base = last.flatMap { u in [a.server, a.second].compactMap { $0 }.first { Account.same($0, u) } } ?? a.server
+            client = makeClient(a, pw, base)
+            watchNetwork()
         }
     }
 
-    private func makeClient(_ a: Account, _ password: String) -> DavClient {
-        let c = DavClient(account: a, password: password, access: access)
+    private func makeClient(_ a: Account, _ password: String, _ base: URL) -> DavClient {
+        let c = DavClient(account: a, password: password, access: access, base: base)
         c.onSignInNeeded = { [weak self] in
-            Task { @MainActor in self?.signInPrompt = true }
+            Task { @MainActor in
+                self?.gateURL = base
+                self?.signInPrompt = true
+            }
         }
+        c.onUnauthorized = { [weak self] in
+            Task { @MainActor in self?.askPassword() }
+        }
+        route = base
+        UserDefaults.standard.set(base.absoluteString, forKey: "route.last")
         return c
     }
 
-    func signIn(_ a: Account, password: String, access: GatePass) {
+    private func save(_ a: Account) {
         if let data = try? JSONEncoder().encode(a) { UserDefaults.standard.set(data, forKey: "account") }
+    }
+
+    private func askPassword() {
+        guard client != nil, !passwordPrompt else { return }
+        passwordPrompt = true
+    }
+
+    func signIn(_ a: Account, password: String, access: GatePass) {
+        save(a)
         Keychain.set(password, for: "password")
         self.access = access
         access.save()
-        client = makeClient(a, password)
         account = a
+        client = makeClient(a, password, a.server)
+        watchNetwork()
     }
 
     /// A new sign-in through the page in front of the NAS: the connection uses it at once.
     func setAccess(_ access: GatePass) {
         self.access = access
         access.save()
-        if let a = account, let pw = Keychain.get("password") { client = makeClient(a, pw) }
+        rebuild()
     }
 
     /// New or changed app tokens: the connection uses them at once.
     func setTokens(_ tokens: [SignInToken]) {
         self.tokens = tokens
         SignInToken.save(tokens)
-        if let a = account, let pw = Keychain.get("password") { client = makeClient(a, pw) }
+        rebuild()
+    }
+
+    /// The new password, after the NAS accepted it (PasswordSheet).
+    func setPassword(_ password: String) {
+        Keychain.set(password, for: "password")
+        passwordPrompt = false
+        rebuild()
+    }
+
+    /// Adds, changes or removes (nil) the second address of the NAS.
+    func setSecond(_ url: URL?, pin: String?, nasID: String?) {
+        guard var a = account else { return }
+        a.second = url
+        a.secondPin = url == nil ? nil : pin
+        if let nasID { a.nasID = nasID }
+        save(a)
+        account = a
+        if let pw = Keychain.get("password") { client = makeClient(a, pw, a.server) }
+        checkRoute()
+    }
+
+    private func rebuild() {
+        if let a = account, let pw = Keychain.get("password") { client = makeClient(a, pw, route ?? a.server) }
     }
 
     func signOut() {
         tokens = []
         SignInToken.save([])
         UserDefaults.standard.removeObject(forKey: "account")
+        UserDefaults.standard.removeObject(forKey: "route.last")
         Keychain.delete("password")
         access = GatePass()
         access.save()
+        monitor?.cancel()
+        monitor = nil
         client = nil
         account = nil
+        route = nil
+    }
+
+    // MARK: home or away
+
+    /// Picks the home address when it answers (on the home network), else the away address.
+    /// Runs when the app opens, comes back to the front, and when the network changes.
+    func checkRoute() {
+        guard let a = account, a.second != nil else { return }
+        routeCheck?.cancel()
+        routeCheck = Task {
+            let best = await SavedAccount.bestAddress(a, access: access)
+            guard !Task.isCancelled, account == a, let current = client, !Account.same(current.base, best),
+                  let pw = Keychain.get("password") else { return }
+            client = makeClient(a, pw, best)
+        }
+    }
+
+    private func watchNetwork() {
+        guard monitor == nil else { checkRoute(); return }
+        let m = NWPathMonitor()
+        m.pathUpdateHandler = { [weak self] _ in
+            Task { @MainActor in self?.checkRoute() }
+        }
+        m.start(queue: DispatchQueue(label: "talon.network"))
+        monitor = m
     }
 }
 
@@ -196,8 +306,21 @@ enum SavedAccount {
         return try? JSONDecoder().decode(Account.self, from: data)
     }
 
-    static func client() -> DavClient? {
+    /// A connection over the best address (home when it answers, else away).
+    static func client() async -> DavClient? {
         guard let a = load(), let pw = Keychain.get("password") else { return nil }
-        return DavClient(account: a, password: pw, access: GatePass.load())
+        let access = GatePass.load()
+        let base = await bestAddress(a, access: access)
+        return DavClient(account: a, password: pw, access: access, base: base)
+    }
+
+    /// The home address when it answers quickly as the same NAS, else the away address.
+    static func bestAddress(_ a: Account, access: GatePass) async -> URL {
+        guard let away = a.awayAddress else { return a.server }
+        let home = a.homeAddress
+        let probe = DavClient(account: a, password: "", access: access, base: home)
+        defer { probe.close() }
+        if let id = await probe.nasID(timeout: 2.5), id == a.nasID { return home }
+        return away
     }
 }

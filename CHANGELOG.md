@@ -1,3 +1,6 @@
+## 1.0.247
+- WebDAV tells the iPhone app the NAS's id, so it can switch between your home and internet address safely
+
 ## 1.0.246
 - Dashboard: Auto arrange puts every card in a tidy, aligned order with no gaps (replaces Reset to default)
 

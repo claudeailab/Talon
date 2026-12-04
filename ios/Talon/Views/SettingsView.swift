@@ -9,8 +9,13 @@ struct SettingsView: View {
         Form {
             if let a = session.account {
                 Section("Connected to") {
-                    LabeledContent("NAS", value: a.server.absoluteString)
+                    LabeledContent("NAS", value: (session.route ?? a.server).absoluteString)
                     LabeledContent("User", value: a.user)
+                    NavigationLink {
+                        AddressView()
+                    } label: {
+                        LabeledContent("Home & away", value: a.second == nil ? "One address" : "Two addresses")
+                    }
                     if let pin = a.pin {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Trusted certificate")
@@ -19,7 +24,7 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    Link(destination: a.server) { Label("Open Talon in Safari", systemImage: "safari") }
+                    Link(destination: session.route ?? a.server) { Label("Open Talon in Safari", systemImage: "safari") }
                 }
                 Section {
                     NavigationLink {

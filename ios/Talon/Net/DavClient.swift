@@ -49,7 +49,8 @@ enum DavError: LocalizedError {
             case 404 where text.contains("WebDAV"): return text
             case 404: return "Not found. Is this the address of your Talon NAS?"
             case 409: return "The folder does not exist."
-            case 413: return "This file is too large for the service in front of your NAS (often at most 100 MB per file). Send it at home, over the NAS's own address."
+            case 412: return "Something with this name is already there."
+            case 413: return "This file was refused as too large (HTTP 413) by the server or service at this address. If your NAS has another address, add it under Settings → Home & away."
             case 429: return text
             default: return text.isEmpty ? "The NAS answered with error \(code)." : text
             }
@@ -64,8 +65,12 @@ enum DavError: LocalizedError {
 final class DavClient: NSObject, URLSessionTaskDelegate {
     let account: Account
     let access: GatePass
+    /// the address this connection uses: the account's address or its second one
+    let base: URL
     /// called when the sign-in page in front of the NAS wants a sign-in
     var onSignInNeeded: (() -> Void)?
+    /// called when the NAS refuses the password (it was changed on the NAS)
+    var onUnauthorized: (() -> Void)?
     private let auth: String
     private var session: URLSession!
     private let lock = NSLock()
@@ -76,9 +81,10 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
     /// app tokens (Settings → Advanced): extra headers sent with every request
     private let extraHeaders: [(String, String)]
 
-    init(account: Account, password: String, access: GatePass = GatePass()) {
+    init(account: Account, password: String, access: GatePass = GatePass(), base: URL? = nil) {
         self.account = account
         self.access = access
+        self.base = base ?? account.server
         extraHeaders = SignInToken.load().flatMap(\.headers)
             .filter { SignInToken.problem($0) == nil }
             .map { ($0.name.trimmingCharacters(in: .whitespaces), $0.value) }
@@ -94,7 +100,7 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
     // MARK: URLs and requests
 
     func url(_ path: [String], dir: Bool = false) -> URL {
-        var u = account.server.appendingPathComponent("dav")
+        var u = base.appendingPathComponent("dav")
         for p in path { u.appendPathComponent(p) }
         if dir || path.isEmpty { u = URL(string: u.absoluteString + "/") ?? u }
         return u
@@ -131,7 +137,7 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         if let u = error as? URLError {
             switch u.code {
             case .cannotFindHost, .cannotConnectToHost, .timedOut, .notConnectedToInternet, .networkConnectionLost:
-                return DavError.unreachable("Talon can't be reached at \(account.host). Check the address and that you are on the right network.")
+                return DavError.unreachable("Talon can't be reached at \(base.host ?? account.host). Check the address and that you are on the right network.")
             default:
                 return DavError.unreachable(u.localizedDescription)
             }
@@ -150,6 +156,7 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
             throw DavError.signIn(denied: true)
         }
         if (200..<300).contains(r.statusCode) || allowed.contains(r.statusCode) { return }
+        if r.statusCode == 401 { onUnauthorized?() }
         let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         throw DavError.http(r.statusCode, text.count < 300 ? text : "")
     }
@@ -307,13 +314,52 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         return resp.expectedContentLength >= 0 ? resp.expectedContentLength : 0
     }
 
+    /// Moves or copies an item to another path (also renames: the same folder, a new name).
+    /// An item already there is not replaced: that is an error (412).
+    func move(_ item: DavItem, to path: [String], copy: Bool = false) async throws {
+        var r = request(copy ? "COPY" : "MOVE", item.path, dir: item.isDir)
+        r.setValue(url(path, dir: item.isDir).absoluteString, forHTTPHeaderField: "Destination")
+        r.setValue("F", forHTTPHeaderField: "Overwrite")
+        r.setValue("infinity", forHTTPHeaderField: "Depth")
+        let (data, resp) = try await send(r)
+        try ok(data, resp)
+    }
+
+    /// The NAS's id (X-Talon-Id), asked without the password, so an address that leads
+    /// somewhere else never gets it. Throws when the address can't be reached, has a
+    /// certificate that is not trusted yet, or a sign-in page in front of it.
+    func identify(timeout: TimeInterval = 15) async throws -> String? {
+        var r = request("OPTIONS", [], dir: true)
+        r.setValue(nil, forHTTPHeaderField: "Authorization")
+        r.timeoutInterval = timeout
+        let (data, resp) = try await send(r)
+        if (300..<400).contains(resp.statusCode), isSignInPage(resp.value(forHTTPHeaderField: "Location")) {
+            throw DavError.signIn(denied: false)
+        }
+        if resp.statusCode == 403, resp.value(forHTTPHeaderField: "DAV") == nil { throw DavError.signIn(denied: true) }
+        _ = data
+        let id = resp.value(forHTTPHeaderField: "X-Talon-Id")
+        return id?.isEmpty == false ? id : nil
+    }
+
+    /// The NAS's id when it answers within the time, else nil (choosing home or away).
+    func nasID(timeout: TimeInterval) async -> String? {
+        try? await identify(timeout: timeout)
+    }
+
+    /// A request for a file's bytes, signed in (the video player streams with it).
+    func fileRequest(_ path: [String]) -> URLRequest { request("GET", path) }
+
+    /// Ends this connection once its requests are done (a short-lived one, e.g. a check).
+    func close() { session.finishTasksAndInvalidate() }
+
     // MARK: a sign-in page in front of the NAS
 
     /// A redirect away from Talon's WebDAV: another address, or a path outside /dav (Talon
     /// itself only redirects within /dav, e.g. http → https).
     func isSignInPage(_ location: String?) -> Bool {
-        guard let location, let u = URL(string: location, relativeTo: account.server) else { return false }
-        return u.host?.lowercased() != account.server.host?.lowercased() || !u.path.hasPrefix("/dav")
+        guard let location, let u = URL(string: location, relativeTo: base) else { return false }
+        return u.host?.lowercased() != base.host?.lowercased() || !u.path.hasPrefix("/dav")
     }
 
     /// Redirects to a sign-in page are not followed: the app signs in with its own screen.
@@ -323,7 +369,7 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         if isSignInPage(request.url?.absoluteString) { completionHandler(nil); return }
         // keep the sign-in headers on the new address of the same NAS
         var r = request
-        if request.url?.host == account.server.host, let original = task.originalRequest {
+        if request.url?.host == base.host, let original = task.originalRequest {
             for h in ["Authorization", "Cookie"] + extraHeaders.map({ $0.0 }) {
                 if let v = original.value(forHTTPHeaderField: h) { r.setValue(v, forHTTPHeaderField: h) }
             }
@@ -335,23 +381,26 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let (disposition, credential) = evaluate(challenge)
+        completionHandler(disposition, credential)
+    }
+
+    /// The certificate check for this connection (also used by the video player).
+    func evaluate(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let trust = challenge.protectionSpace.serverTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
+            return (.performDefaultHandling, nil)
         }
-        // a certificate the phone trusts already (e.g. behind Cloudflare)
+        // a certificate the phone trusts already (e.g. from a public certificate authority)
         if SecTrustEvaluateWithError(trust, nil) {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-            return
+            return (.useCredential, URLCredential(trust: trust))
         }
         let fp = Self.fingerprint(trust)
-        if let fp, fp == account.pin {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-        } else {
-            lock.lock(); untrusted = fp; lock.unlock()
-            completionHandler(.cancelAuthenticationChallenge, nil)
+        if let fp, fp == account.pin(for: base) {
+            return (.useCredential, URLCredential(trust: trust))
         }
+        lock.lock(); untrusted = fp; lock.unlock()
+        return (.cancelAuthenticationChallenge, nil)
     }
 
     static func fingerprint(_ trust: SecTrust) -> String? {

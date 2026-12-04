@@ -28,7 +28,7 @@ final class BackgroundUploader: NSObject, URLSessionTaskDelegate, URLSessionData
         task.resume()
     }
 
-    /// The photos iOS is still uploading.
+    /// The photos iOS is still uploading (their keys, see PhotoBackup).
     func pendingAssets() async -> Set<String> {
         let tasks = await session.allTasks
         return Set(tasks.compactMap { $0.taskDescription?.components(separatedBy: "\n").first })
@@ -38,15 +38,33 @@ final class BackgroundUploader: NSObject, URLSessionTaskDelegate, URLSessionData
         let parts = task.taskDescription?.components(separatedBy: "\n") ?? []
         guard parts.count == 3 else { return }
         try? FileManager.default.removeItem(at: URL(fileURLWithPath: parts[2]).deletingLastPathComponent())
-        let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-        // a failed upload is simply tried again by the next backup
-        guard error == nil, (200..<300).contains(status) else { return }
         let asset = parts[0], store = parts[1]
-        Task { @MainActor in PhotoBackup.shared.markUploaded(asset, store: store) }
+        let name = URL(fileURLWithPath: parts[2]).lastPathComponent
+        let size = task.countOfBytesExpectedToSend
+        let address = task.originalRequest?.url
+        guard error == nil, let r = task.response as? HTTPURLResponse else {
+            // not sent (no network, cancelled): simply tried again by the next backup
+            return
+        }
+        // iOS follows redirects by itself here: only an answer from Talon's WebDAV (it always
+        // carries a DAV header) means the photo arrived, not a sign-in page in front of the NAS
+        let fromTalon = r.value(forHTTPHeaderField: "DAV") != nil
+        let status = r.statusCode
+        if (200..<300).contains(status), fromTalon {
+            Notifier.countUpload()
+            Task { @MainActor in PhotoBackup.shared.markUploaded(asset, store: store) }
+        } else if status == 413 {
+            Task { @MainActor in PhotoBackup.shared.markSkipped(asset, name: name, size: size, tooLarge: true, at: address) }
+        } else if status == 401 {
+            Task { @MainActor in PhotoBackup.shared.setProblem(.password) }
+        } else if !fromTalon, status < 400 || status == 403 {
+            Task { @MainActor in PhotoBackup.shared.setProblem(.signIn) }
+        }
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         DispatchQueue.main.async {
+            Notifier.postSummary()
             self.completion?()
             self.completion = nil
         }
@@ -62,7 +80,7 @@ final class BackgroundUploader: NSObject, URLSessionTaskDelegate, URLSessionData
         }
         if SecTrustEvaluateWithError(trust, nil) {
             completionHandler(.useCredential, URLCredential(trust: trust))
-        } else if let pin = SavedAccount.load()?.pin, DavClient.fingerprint(trust) == pin {
+        } else if let a = SavedAccount.load(), let fp = DavClient.fingerprint(trust), fp == a.pin || fp == a.secondPin {
             completionHandler(.useCredential, URLCredential(trust: trust))
         } else {
             completionHandler(.cancelAuthenticationChallenge, nil)
@@ -95,6 +113,7 @@ enum BackgroundBackup {
         schedule()
         let work = Task { @MainActor in
             _ = await PhotoBackup.shared.queueNewPhotos(until: Date().addingTimeInterval(8 * 60))
+            Notifier.postSummary()
             task.setTaskCompleted(success: true)
         }
         task.expirationHandler = { work.cancel() }

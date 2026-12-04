@@ -1,9 +1,15 @@
+import AppIntents
 import SwiftUI
 
 @main
 struct TalonApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var session = Session()
+
+    init() {
+        // makes "Backup Photos" show up in the Shortcuts app right after installing
+        TalonShortcuts.updateAppShortcutParameters()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -32,20 +38,33 @@ struct RootView: View {
             }
             .environment(\.dav, client)
             .sheet(isPresented: $session.signInPrompt) {
-                if let url = session.account?.server {
+                if let url = session.gateURL ?? session.account?.awayAddress ?? session.account?.server {
                     GateSignIn(server: url) { cookie, expires in
                         var a = session.access
                         a.cookie = cookie
                         a.cookieExpires = expires
                         session.setAccess(a)
+                        if backup.problem == .signIn { backup.setProblem(nil) }
                     }
                 }
             }
+            .background(
+                Color.clear.sheet(isPresented: $session.passwordPrompt) { PasswordSheet() }
+            )
+            .onAppear { Notifier.resetSummary() }
             .onChange(of: phase) { p in
-                guard backup.automatic, !backup.folder.isEmpty else { return }
-                // new photos when the app opens; and iOS may wake the app later (while charging)
-                if p == .active { backup.start(client) }
-                if p == .background { BackgroundBackup.schedule() }
+                if p == .active {
+                    Notifier.resetSummary()
+                    session.checkRoute()
+                    // new photos when the app opens
+                    if backup.automatic, !backup.folder.isEmpty { backup.start(client) }
+                }
+                if p == .background {
+                    // a backup in progress goes on in the background, handed to iOS
+                    if backup.running { backup.handOff() }
+                    // and iOS may wake the app later (while charging) for new photos
+                    if backup.automatic, !backup.folder.isEmpty { BackgroundBackup.schedule() }
+                }
             }
         } else {
             NavigationStack { ConnectView() }

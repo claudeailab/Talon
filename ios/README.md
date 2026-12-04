@@ -7,13 +7,22 @@ Browse the files on your Talon NAS and back up your camera roll to it.
 
 - **Files:** the shared folders you may open, their folders and files, sorted by name, date,
   size or kind. Tap a file to preview it (photos, videos, PDFs, documents) and share it;
-  pictures open full screen (swipe left/right for the next, down to close). Upload files and photos,
-  create folders, swipe to delete.
+  pictures and videos open full screen (videos stream from the NAS; swipe left/right for the next,
+  down to close). Upload files and photos (with their original names and dates), create folders;
+  touch and hold, or **Select** several, to share, save to Photos, rename, move, copy or delete.
+  An upload whose name is already there asks: **Keep both**, **Replace** or **Skip**.
 - **Photos:** backs up the camera roll to a folder you choose (administrators: any
   folder on a volume, listed as **Volume <name>**; others: a shared folder), sorted into
   `<folder>/<year>/<month>/` (the month written like the NAS's date format, e.g. `2026/11-2026`), as the original files with their original dates.
   Each photo is uploaded once. **Backup Photos** and **Backup Videos** choose what is sent;
   **Backup Automatically** sends new ones each time the app opens and in the background.
+  Optional: **Backup Live Photos** and **Backup Edited Versions**. A file that can't be sent
+  (e.g. refused as too large at the address in use) is skipped and listed under **Not backed up**; the rest
+  goes on. Leaving the app during **Back up now** hands the rest to iOS. Notifications say when
+  a background backup is done or paused (password changed, sign-in expired).
+- **Home & away** (Settings): a second address of the NAS; the app uses the home address when it
+  answers and the other one elsewhere. Both must answer with the same NAS id (`X-Talon-Id`,
+  asked without the password) before the password is sent there.
 - **Recently deleted** (bin button in Files): restore what you deleted, for 30 days.
 
 It talks to Talon over WebDAV (`https://<nas>/dav/`) with a Talon user name and
@@ -81,4 +90,4 @@ Refresh on for Talon. A sign-in page in front of the NAS can pause it (see below
   under **Settings → Advanced → Sign-in tokens** (one per provider, with the headers it names).
   Nothing in the app is tied to one provider.
 - Some services accept at most **100 MB per upload** (e.g. Cloudflare's free plan), so very large videos
-  only back up at home, over the NAS's own address.
+  only back up at home, over the NAS's own address: add it under **Settings → Home & away**.

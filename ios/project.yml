@@ -7,7 +7,7 @@ options:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: "1.1"
+    MARKETING_VERSION: "1.2"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
 targets:
@@ -27,6 +27,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: Talon backs up your photos and videos to your NAS.
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Talon saves photos and videos from your NAS to your photo library.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Talon connects to your NAS on your home network.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     info:

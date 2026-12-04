@@ -133,7 +133,19 @@ class WebDav:
         # Settings → Date format, so apps name folders the same way (the iPhone app's photo backup)
         resp.headers["X-Talon-Date-Format"] = (self.nas.state.get("settings") or {}).get("date_format") or "dd-mm-yyyy"
         resp.headers["MS-Author-Via"] = "DAV"
+        # the same on every address of this NAS (home network, tunnel): the iPhone app checks
+        # that its home and away addresses lead to the same NAS before it sends the password
+        resp.headers["X-Talon-Id"] = self.nas_id()
         await resp(scope, receive, send)
+
+    def nas_id(self) -> str:
+        """A random id for this NAS, made once and kept in the state."""
+        nid = getattr(self, "_nid", None) or self.nas.state.get("nas_id")
+        if not nid:
+            new = secrets.token_hex(16)
+            nid = self.nas.state.update(lambda d: d.setdefault("nas_id", new))
+        self._nid = nid
+        return nid
 
     async def _handle(self, req: Request) -> Response:
         if not self.enabled():
