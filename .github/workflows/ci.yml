@@ -17,6 +17,9 @@
 #   iPhone app to App Store Connect", which does nothing else): signs the app with the App
 #   Store Connect API key in the repository secrets, checks it with Apple and uploads it; it
 #   then appears in TestFlight. Submitting it for review is always done by hand. See ios/APPSTORE.md.
+# - screenshots: only by hand (Run workflow → "App Store screenshots", which does nothing else):
+#   the iPhone app in the simulator against a demo Talon; the pictures are the run's artifact.
+#   Nothing is sent to Apple. See ios/Screenshots/README.md.
 # Nothing is released or published unless the tests pass.
 name: CI
 on:
@@ -29,6 +32,10 @@ on:
     inputs:
       appstore:
         description: Upload the iPhone app to App Store Connect (nothing else runs)
+        type: boolean
+        default: false
+      screenshots:
+        description: Take the App Store screenshots in the iPhone simulator (nothing else runs)
         type: boolean
         default: false
 concurrency:             # one run at a time; a later run sees an existing tag and skips it
@@ -53,6 +60,7 @@ jobs:
         env:
           BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
           APPSTORE: ${{ github.event_name == 'workflow_dispatch' && inputs.appstore || false }}
+          SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.screenshots || false }}
         run: |
           if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             files=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "?")
@@ -61,6 +69,7 @@ jobs:
           fi
           echo "$files"
           if [ "$APPSTORE" = true ]; then exit 0; fi              # the App Store upload only
+          if [ "$SCREENSHOTS" = true ]; then exit 0; fi           # the screenshots only
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then   # a manual run builds everything
             echo "talon=1" >> "$GITHUB_OUTPUT"; echo "ios=1" >> "$GITHUB_OUTPUT"; echo "site=1" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -301,3 +310,61 @@ jobs:
             || { echo "::error::Apple's validation failed (see above); nothing was uploaded"; exit 1; }
           xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
           echo "Uploaded build $GITHUB_RUN_NUMBER. It appears in App Store Connect → TestFlight in 5-30 minutes."
+
+  screenshots:
+    # only by hand (Run workflow, the screenshots box ticked); nothing is sent to Apple
+    needs: changes
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.screenshots
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements.txt }
+      - name: Demo Talon at https://nas.example.com and https://192.168.1.50, with photos
+        run: |
+          pip install -q -r backend/requirements.txt cryptography httpx
+          echo "127.0.0.1 nas.example.com" | sudo tee -a /etc/hosts
+          sudo ifconfig lo0 alias 192.168.1.50
+          mkdir -p "$RUNNER_TEMP/talon"
+          cd backend
+          sudo TALON_STATE="$RUNNER_TEMP/talon/state.json" PYTHONPATH=. "$(which python)" \
+            ../ios/Screenshots/serve.py 443 "$RUNNER_TEMP/talon" > "$RUNNER_TEMP/talon.log" 2>&1 &
+          python ../ios/Screenshots/seed.py https://127.0.0.1 "$RUNNER_TEMP/pics"
+      - name: Build the app and its screenshot test
+        run: |
+          brew install xcodegen && cd ios && xcodegen
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = [d for r, l in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in l]
+          pro = [d for d in devs if d["name"] in ("iPhone 16 Pro", "iPhone 17 Pro")]   # 6.3", 1206 x 2622
+          print(sorted(pro, key=lambda d: d["name"])[0]["udid"])')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          set -o pipefail
+          xcodebuild build-for-testing -project Talon.xcodeproj -scheme Talon -destination "id=$udid" \
+            -derivedDataPath build SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) SIDELOAD' | tail -n 40   # Talon Pro unlocked
+      - name: Take the screenshots
+        run: |
+          cd ios
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_override "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active \
+            --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+          xcrun simctl addmedia "$UDID" "$RUNNER_TEMP"/pics/*.jpg
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Talon.app
+          xcrun simctl privacy "$UDID" grant photos io.github.claudeailab.talon
+          mkdir -p "$RUNNER_TEMP/shots"
+          set -o pipefail
+          TEST_RUNNER_SHOTS="$RUNNER_TEMP/shots" xcodebuild test-without-building -project Talon.xcodeproj -scheme Talon \
+            -destination "id=$UDID" -derivedDataPath build -only-testing:TalonScreenshots \
+            -resultBundlePath "$RUNNER_TEMP/shots.xcresult" | tail -n 80
+      - name: Attachments of the test (also when it failed)
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/shots.xcresult" --output-path "$RUNNER_TEMP/shots/test" || true
+          cp "$RUNNER_TEMP/talon.log" "$RUNNER_TEMP/shots/" || true
+          ls -lR "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
