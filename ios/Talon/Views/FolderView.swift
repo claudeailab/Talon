@@ -72,7 +72,7 @@ struct FolderView: View {
         }
     }
 
-    private var folder: some View {
+    private var listing: some View {
         Group {
             if searching {
                 results
@@ -102,31 +102,11 @@ struct FolderView: View {
         .task(id: query) { await search() }
         .refreshable { await load() }
         .task { if items == nil { await load() } }
-        .toolbar {
-            if showsBin {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { help = true } label: { Image(systemName: "questionmark.circle") }
-                        .accessibilityLabel("Help")
-                }
-                ToolbarItem(placement: .navigationBarTrailing) { binButton }
-            }
-            if inShare {
-                if selecting {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button("Done") { selecting = false; selection = [] }.fontWeight(.semibold)
-                    }
-                    ToolbarItemGroup(placement: .bottomBar) { selectionBar }
-                } else {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button { selection = []; selecting = true } label: { Image(systemName: "checkmark.circle") }
-                            .disabled(items?.isEmpty ?? true || uploading != nil)
-                            .accessibilityLabel("Select")
-                    }
-                    ToolbarItem(placement: .navigationBarTrailing) { sortMenu }
-                    ToolbarItem(placement: .navigationBarTrailing) { addMenu }
-                }
-            }
-        }
+        .toolbar { toolbarItems }
+    }
+
+    private var navigationLayer: some View {
+        listing
         .onAppear { if showsBin { Task { await countBin() } } }
         .sheet(isPresented: $help) { HelpView() }
         .safeAreaInset(edge: .bottom) { VStack(spacing: 0) { undoBar; progressBar } }
@@ -136,17 +116,11 @@ struct FolderView: View {
             if !Task.isCancelled { withAnimation { undo = nil } }
         }
         .overlay { if let opening { busy("Opening \(opening)…") } else if let working { busy(working) } }
-        .sheet(item: $moving) { m in
-            NavigationStack {
-                FolderPicker(path: [], title: m.copy ? "Copy to" : "Move to", action: m.copy ? "Copy here" : "Move here",
-                             excluded: Set(m.items.filter(\.isDir).map(\.path))) { dest in
-                    moving = nil
-                    Task { await transfer(m.items, to: dest, copy: m.copy) }
-                }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { moving = nil } } }
-            }
-            .environment(\.dav, dav)
-        }
+    }
+
+    private var actionsLayer: some View {
+        navigationLayer
+        .sheet(item: $moving) { m in movePicker(m) }
         .sheet(item: $sharing) { s in ShareSheet(urls: s.urls) }
         .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
@@ -156,13 +130,13 @@ struct FolderView: View {
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK", role: .cancel) {}
         }
-        .confirmationDialog(deletingMany.map { $0.count == 1 ? "Delete 1 item?" : "Delete \($0.count) items?" } ?? "",
+        .confirmationDialog(deleteManyTitle,
                             isPresented: Binding(get: { deletingMany != nil }, set: { if !$0 { deletingMany = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) { if let d = deletingMany { Task { await delete(many: d) } } }
         } message: {
             Text("You can restore them from Recently deleted for 30 days (when the shared folder's recycle bin is on).")
         }
-        .confirmationDialog(clash.map { $0.count == 1 ? "1 item with this name is already here" : "\($0.count) items with these names are already here" } ?? "",
+        .confirmationDialog(clashTitle,
                             isPresented: Binding(get: { clash != nil }, set: { if !$0 { clash = nil } }), titleVisibility: .visible) {
             if let c = clash {
                 Button("Keep both") { Task { await c.run(.keepBoth) } }
@@ -172,6 +146,10 @@ struct FolderView: View {
         } message: {
             Text("Keep both adds a number to the new one's name.")
         }
+    }
+
+    private var folder: some View {
+        actionsLayer
         .quickLookPreview($preview)
         .fullScreenCover(item: $viewer) { v in
             ImageViewer(items: v.items, index: v.start)
@@ -201,6 +179,62 @@ struct FolderView: View {
             guard !picked.isEmpty else { return }
             Task { await upload(photos: picked); photos = [] }
         }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        if showsBin {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { help = true } label: { Image(systemName: "questionmark.circle") }
+                    .accessibilityLabel("Help")
+            }
+            ToolbarItem(placement: .navigationBarTrailing) { binButton }
+        }
+        if inShare && selecting {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button("Done") { selecting = false; selection = [] }.fontWeight(.semibold)
+            }
+            ToolbarItemGroup(placement: .bottomBar) { selectionBar }
+        }
+        if inShare && !selecting {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { selection = []; selecting = true } label: { Image(systemName: "checkmark.circle") }
+                    .disabled(!canSelect)
+                    .accessibilityLabel("Select")
+            }
+            ToolbarItem(placement: .navigationBarTrailing) { sortMenu }
+            ToolbarItem(placement: .navigationBarTrailing) { addMenu }
+        }
+    }
+
+    /// where to move or copy items: a folder inside a shared folder
+    private func movePicker(_ m: Moving) -> some View {
+        let excluded: Set<[String]> = Set(m.items.filter { $0.isDir }.map { $0.path })
+        let title = m.copy ? "Copy to" : "Move to"
+        let action = m.copy ? "Copy here" : "Move here"
+        return NavigationStack {
+            FolderPicker(path: [], title: title, action: action, excluded: excluded) { dest in
+                moving = nil
+                Task { await transfer(m.items, to: dest, copy: m.copy) }
+            }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { moving = nil } } }
+        }
+        .environment(\.dav, dav)
+    }
+
+    private var canSelect: Bool {
+        guard let items, !items.isEmpty else { return false }
+        return uploading == nil
+    }
+
+    private var deleteManyTitle: String {
+        guard let d = deletingMany else { return "" }
+        return d.count == 1 ? "Delete 1 item?" : "Delete \(d.count) items?"
+    }
+
+    private var clashTitle: String {
+        guard let c = clash else { return "" }
+        return c.count == 1 ? "1 item with this name is already here" : "\(c.count) items with these names are already here"
     }
 
     // MARK: toolbar

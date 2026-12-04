@@ -4,3 +4,5 @@ fastapi>=0.110,<1.0
 uvicorn>=0.29,<1.0
 psutil>=5.9,<8.0
 pillow>=10.0
+# FastAPI's telemetry breaks every request with opentelemetry-api 1.46.0 (Dec 2026)
+opentelemetry-api<1.46
