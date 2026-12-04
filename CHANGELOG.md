@@ -1,3 +1,6 @@
+## 1.0.249
+- Dashboard: every card is exactly as tall as its content, with one-line headers, so no empty space
+
 ## 1.0.248
 - Update checks no longer fail with "HTTP 403" when GitHub limits requests from your internet address
 

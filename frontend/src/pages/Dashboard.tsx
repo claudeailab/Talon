@@ -126,6 +126,7 @@ export default function DashboardPage() {
     storage: (
           <Card>
             <CardHeader
+              inline
               icon={<Database className="size-4.5" />}
               title="Storage"
               subtitle={totalSize ? `${bytes(totalUsed)} used of ${bytes(totalSize)}` : "No volumes yet"}
@@ -235,7 +236,7 @@ export default function DashboardPage() {
     ),
     system: (
           <Card>
-            <CardHeader icon={<Server className="size-4.5" />} title="System" subtitle={data.info.model} />
+            <CardHeader inline icon={<Server className="size-4.5" />} title="System" subtitle={data.info.model} />
             <dl className="space-y-2.5 px-5 pb-5 text-[13px]">
               {[
                 ["OS", data.info.os],
@@ -283,6 +284,7 @@ export default function DashboardPage() {
     disks: (
           <Card>
             <CardHeader
+              inline
               icon={<HardDrive className="size-4.5" />}
               title="Disks"
               subtitle={`${data.disks.length} detected`}
@@ -318,6 +320,7 @@ export default function DashboardPage() {
     services: (
           <Card>
             <CardHeader
+              inline
               icon={<Server className="size-4.5" />}
               title="Services"
               subtitle={`${data.services.filter((s) => s.active).length} of ${data.services.length} running`}

@@ -116,12 +116,32 @@ export function CardHeader({
   subtitle,
   icon,
   actions,
+  inline,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
   icon?: ReactNode;
   actions?: ReactNode;
+  /** one line: a small icon, the title and the subtitle next to it (the Dashboard's cards) */
+  inline?: boolean;
 }) {
+  if (inline)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 pt-4 pb-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          {icon && (
+            <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-600 dark:bg-white/5 dark:text-zinc-300 [&>svg]:size-4">
+              {icon}
+            </div>
+          )}
+          <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[15px] font-semibold tracking-tight">
+            <span className="[overflow-wrap:anywhere]">{title}</span>
+            {subtitle && <span className="[overflow-wrap:anywhere] text-[13px] font-normal text-zinc-500 dark:text-zinc-400">{subtitle}</span>}
+          </h3>
+        </div>
+        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      </div>
+    );
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-5 pt-5 pb-3">
       {/* on narrow screens the actions move below the title instead of squeezing it */}

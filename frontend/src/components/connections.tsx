@@ -74,12 +74,13 @@ export function PhoneUploadsCard() {
   return (
     <Card>
       <CardHeader
+        inline
         icon={<Smartphone className="size-4.5" />}
         title="Phone uploads"
         subtitle={
           <span className="flex items-center gap-1.5">
             {now ? <StatusDot tone="green" pulse /> : null}
-            {now ? `${now} uploading now` : "Nobody uploading now"}
+            {now ? `${now} uploading now` : list.length ? "Nobody uploading now" : "Nobody in the last day"}
           </span>
         }
         actions={
@@ -111,7 +112,7 @@ export function PhoneUploadsCard() {
           ))}
         </ul>
       ) : (
-        <p className="px-5 pb-5 text-[13px] text-zinc-500">Nobody has used WebDAV or the iPhone app in the last day.</p>
+        <div className="pb-1" />
       )}
     </Card>
   );

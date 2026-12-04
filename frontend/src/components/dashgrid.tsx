@@ -49,6 +49,65 @@ function useXl() {
   return xl;
 }
 
+/** cards starting side by side whose heights differ by at most this much get the same height */
+const EVEN_UP = 24;
+
+type Spot = { left: number; top: number; width: number; height: number };
+
+/**
+ * A saved layout as shown (not while editing): each card keeps its column and width and
+ * the order top to bottom, but is exactly as tall as its content, and the cards below move
+ * up, so no card has empty space at its bottom. Cards that start side by side with nearly the
+ * same height are evened up, so a row stays tidy.
+ */
+function fitLayout(items: DashItem[], content: Record<string, number>, width: number): { spots: Map<string, Spot>; height: number } {
+  const col = (width - GAP * (COLS - 1)) / COLS;
+  const order = [...items].sort((a, b) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0));
+  const natural = (it: DashItem) => content[it.id] ?? Math.max(48, (it.h ?? 10) * ROW_UNIT - GAP);
+  const place = (heightOf: (it: DashItem) => number) => {
+    const bottoms = new Array<number>(COLS).fill(0);
+    const spots = new Map<string, Spot>();
+    for (const it of order) {
+      const x = Math.min(Math.max(it.x ?? 0, 0), COLS - 1);
+      const w = Math.max(1, Math.min(it.w, COLS - x));
+      let top = 0;
+      for (let c = x; c < x + w; c++) top = Math.max(top, bottoms[c]);
+      const height = heightOf(it);
+      spots.set(it.id, { left: x * (col + GAP), top, width: w * col + (w - 1) * GAP, height });
+      for (let c = x; c < x + w; c++) bottoms[c] = top + height + GAP;
+    }
+    return spots;
+  };
+  // evening up one row moves the cards below it, which can line up a new row: a few rounds
+  let shown = new Map(order.map((it) => [it.id, natural(it)] as const));
+  let spots = place((it) => shown.get(it.id)!);
+  for (let round = 0; round < 4; round++) {
+    const next = new Map<string, number>();
+    for (const it of order) {
+      const top = spots.get(it.id)!.top;
+      const row = order.filter((o) => Math.abs(spots.get(o.id)!.top - top) < 1);
+      const tallest = Math.max(...row.map(natural));
+      next.set(it.id, tallest - natural(it) <= EVEN_UP ? tallest : natural(it));
+    }
+    const settled = order.every((it) => next.get(it.id) === shown.get(it.id));
+    shown = next;
+    spots = place((it) => shown.get(it.id)!);
+    if (settled) break;
+  }
+  let height = 0;
+  spots.forEach((p) => (height = Math.max(height, p.top + p.height)));
+  return { spots, height };
+}
+
+/** The height of a card's content: its children (cards never stretch them) and its padding. */
+function contentHeight(card: HTMLElement): number {
+  const top = card.getBoundingClientRect().top;
+  let bottom = 0;
+  for (const c of Array.from(card.children)) bottom = Math.max(bottom, c.getBoundingClientRect().bottom - top);
+  const cs = getComputedStyle(card);
+  return Math.ceil(bottom + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0));
+}
+
 const bottomOf = (items: DashItem[]) => items.reduce((m, i) => Math.max(m, (i.y ?? 0) + (i.h ?? 0)), 0);
 
 export function DashGrid({ cards, layout, editing }: { cards: Record<string, ReactNode | null>; layout: DashLayout; editing: boolean }) {
@@ -127,6 +186,26 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
     </div>
   );
 
+  /** A saved layout as shown now (cards as tall as their content), in rows of the free grid. */
+  const asShown = (l: DashLayout): DashLayout => {
+    if (!Object.keys(fit).length) return l;
+    const order = [...l.items].sort((a, b) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0));
+    const bottoms = new Array<number>(COLS).fill(0);
+    const rows = new Map<string, { y: number; h: number }>();
+    for (const it of order) {
+      if (cards[it.id] == null || it.x == null) continue;
+      const x = Math.min(Math.max(it.x, 0), COLS - 1);
+      const w = Math.max(1, Math.min(it.w, COLS - x));
+      const px = fit[it.id];
+      const h = px ? Math.max(3, Math.ceil((px + GAP) / ROW_UNIT - 0.05)) : (it.h ?? 10);
+      let y = 0;
+      for (let c = x; c < x + w; c++) y = Math.max(y, bottoms[c]);
+      rows.set(it.id, { y, h });
+      for (let c = x; c < x + w; c++) bottoms[c] = y + h;
+    }
+    return { ...l, items: l.items.map((it) => (rows.has(it.id) ? { ...it, ...rows.get(it.id)! } : it)) };
+  };
+
   /** What is on screen now, as places on the free grid (so Customize starts from it). */
   const measure = (l: DashLayout): DashLayout => {
     const g = flow.current;
@@ -159,7 +238,7 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
 
   // Customize: a draft from what is shown; leaving edit mode drops it
   useLayoutEffect(() => {
-    if (editing && !draft) setDraft(isPlaced(layout) ? layout : measure(layout));
+    if (editing && !draft) setDraft(isPlaced(layout) ? asShown(layout) : measure(layout));
     if (!editing && draft) setDraft(null);
     setAdding(false);
   }, [editing]);
@@ -233,6 +312,43 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
   // content goes back to its content's height and the rows close up again. Runs once per
   // browser; it never grows anything, so it cannot run away.
   const showingPlaced = !editing && xl && isPlaced(layout);
+  /** each shown card's content height in pixels (follows the content as it changes) */
+  const [fit, setFit] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!showingPlaced) return;
+    const read = () => {
+      const next: Record<string, number> = {};
+      inner.current.forEach((el, id) => {
+        const card = el.firstElementChild as HTMLElement | null;
+        if (card) next[id] = contentHeight(card);
+      });
+      setFit((old) => {
+        const keys = Object.keys(next);
+        const same = keys.length === Object.keys(old).length && keys.every((k) => Math.abs((old[k] ?? -1) - next[k]) < 1);
+        return same ? old : next;
+      });
+    };
+    const sizes = new ResizeObserver(read);
+    const watch = () => {
+      sizes.disconnect();
+      inner.current.forEach((el) => {
+        const card = el.firstElementChild;
+        if (card) for (const c of Array.from(card.children)) sizes.observe(c);
+      });
+    };
+    // content that appears or goes (a new upload, a volume) changes which elements to watch
+    const changes = new MutationObserver(() => {
+      watch();
+      read();
+    });
+    inner.current.forEach((el) => changes.observe(el, { childList: true, subtree: true }));
+    watch();
+    read();
+    return () => {
+      sizes.disconnect();
+      changes.disconnect();
+    };
+  }, [showingPlaced, layout, width, mounted]);
   useEffect(() => {
     if (!showingPlaced || localStorage.getItem("talon-dash-fix-241")) return;
     const t = setTimeout(() => {
@@ -257,8 +373,37 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
     return () => clearTimeout(t);
   }, [showingPlaced, layout, width]);
 
-  // ---------------------------------------------------------------- free grid (editing, or a placed layout on a wide screen)
-  const free = editing ? draft : xl && isPlaced(layout) ? layout : null;
+  // ---------------------------------------------------------------- a saved layout, shown: every card as tall as its content
+  if (showingPlaced) {
+    const { spots, height } = fitLayout(visible(layout), fit, width);
+    return (
+      <>
+        <div ref={containerRef} className="dashgrid relative w-full" style={{ height }}>
+          {mounted &&
+            visible(layout).map((it) => {
+              const p = spots.get(it.id)!;
+              return (
+                <div key={it.id} className="absolute" style={{ left: p.left, top: p.top, width: p.width, height: p.height }}>
+                  <div
+                    ref={(el) => {
+                      if (el) inner.current.set(it.id, el);
+                      else inner.current.delete(it.id);
+                    }}
+                    className="h-full [&>*]:h-full"
+                  >
+                    {cards[it.id]}
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+        {probeView}
+      </>
+    );
+  }
+
+  // ---------------------------------------------------------------- free grid (editing)
+  const free = editing ? draft : null;
   if (free) {
     const col = (width - GAP * (COLS - 1)) / COLS;
     const guides = editing
@@ -277,7 +422,7 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
               layout={toRgl(free)}
               gridConfig={{ cols: COLS, rowHeight: ROW_H, margin: [GAP, GAP], containerPadding: [0, 0] }}
               dragConfig={{ enabled: editing, cancel: "[data-nodrag]", threshold: 4 }}
-              resizeConfig={{ enabled: editing, handles: ["se", "e", "s"] }}
+              resizeConfig={{ enabled: editing, handles: ["e"] }}
               compactor={compactor}
               onDrag={onDrag}
               onDragStop={onDragStop}
@@ -382,7 +527,7 @@ function EditBar({
   return (
     <div className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-zinc-200 bg-white/90 p-2 shadow-2xl backdrop-blur-md dark:border-white/10 dark:bg-zinc-900/90">
       <span className="hidden px-2 text-[12.5px] text-zinc-500 md:inline">
-        {xl ? "Drag a card anywhere · drag an edge or corner to resize" : "Customize works on wide screens"}
+        {xl ? "Drag a card anywhere · drag its right edge to resize" : "Customize works on wide screens"}
       </span>
       {hidden.length > 0 && (
         <div className="relative">
