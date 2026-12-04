@@ -71,3 +71,109 @@ export function useDashEditing() {
     () => editing,
   );
 }
+
+/* ---------------------------------------------------------------- Auto arrange (asked for from the menu) */
+let arrangePending = false;
+const arrangeListeners = new Set<() => void>();
+const ping = () => arrangeListeners.forEach((l) => l());
+/** The menu asks the Dashboard to arrange its cards (it may still be opening). */
+export function requestArrange() {
+  arrangePending = true;
+  ping();
+}
+export function takeArrange() {
+  arrangePending = false;
+  ping();
+}
+export function useArrangeRequest() {
+  return useSyncExternalStore(
+    (l) => {
+      arrangeListeners.add(l);
+      return () => arrangeListeners.delete(l);
+    },
+    () => arrangePending,
+  );
+}
+
+/** Cards by role: live tiles in a row on top, big cards in a wide column, the rest beside them. */
+const TILES = ["cpu", "mem", "net", "disk"];
+const WIDE = ["storage", "disks"];
+const roleOf = (id: string): "tile" | "wide" | "narrow" => {
+  if (TILES.includes(id)) return "tile";
+  if (WIDE.includes(id)) return "wide";
+  const w = DASH_CARDS.find((c) => c.id === id)?.w ?? 4;
+  return w <= 3 ? "tile" : w >= 8 ? "wide" : "narrow";
+};
+/** The widths (in columns) a card may get from autoArrange, so its height can be measured at each. */
+export function arrangeWidths(id: string, tiles: number): number[] {
+  const r = roleOf(id);
+  if (r === "tile") return [12 / Math.min(4, Math.max(1, tiles))];
+  if (r === "wide") return [8, 12];
+  return [4, 6, 8, 12];
+}
+
+/**
+ * A tidy layout for the cards shown, in a logical order: the live tiles in one even row,
+ * the big cards (Storage, Disks) in a wide column on the left and the others (System,
+ * Services, Phone uploads) in a narrow column on the right. A card moves from the narrow
+ * column to the bottom of the wide one when that balances them better, and the shorter
+ * column's last card grows a little so both end on the same line. No gaps anywhere.
+ * height(id, w) is the height in rows the card's content needs at w columns.
+ */
+export function autoArrange(ids: string[], height: (id: string, w: number) => number): DashItem[] {
+  const order = [...ids].sort((a, b) => {
+    const i = (x: string) => {
+      const k = DASH_CARDS.findIndex((c) => c.id === x);
+      return k < 0 ? 99 : k;
+    };
+    return i(a) - i(b);
+  });
+  const out: DashItem[] = [];
+  let y = 0;
+  const row = (list: string[]) => {
+    const w = 12 / list.length;
+    const h = Math.max(...list.map((id) => height(id, w)));
+    list.forEach((id, j) => out.push({ id, w, x: j * w, y, h }));
+    y += h;
+  };
+  const tiles = order.filter((id) => roleOf(id) === "tile");
+  const wide = order.filter((id) => roleOf(id) === "wide");
+  const narrow = order.filter((id) => roleOf(id) === "narrow");
+  for (let i = 0; i < tiles.length; i += 4) row(tiles.slice(i, i + 4));
+  if (wide.length && narrow.length) {
+    const sum = (l: string[], w: number) => l.reduce((s, id) => s + height(id, w), 0);
+    const main = [...wide];
+    const side = [...narrow];
+    let mainH = sum(main, 8);
+    const moved: string[] = [];
+    while (side.length > 1) {
+      const last = side[side.length - 1];
+      const sideH = sum(side, 4);
+      if (Math.abs(sideH - height(last, 4) - (mainH + height(last, 8))) >= Math.abs(sideH - mainH)) break;
+      side.pop();
+      moved.unshift(last);
+      mainH += height(last, 8);
+    }
+    const stack = (list: string[], x: number, w: number) => {
+      let at = y;
+      for (const id of list) {
+        const h = height(id, w);
+        out.push({ id, w, x, y: at, h });
+        at += h;
+      }
+      return at;
+    };
+    const left = [...main, ...moved];
+    const mainEnd = stack(left, 0, 8);
+    const sideEnd = stack(side, 8, 4);
+    const diff = mainEnd - sideEnd;
+    const shorter = diff > 0 ? side : left;
+    const last = out.find((o) => o.id === shorter[shorter.length - 1]);
+    if (diff && last?.h != null && Math.abs(diff) <= Math.max(8, last.h)) last.h += Math.abs(diff);
+    y = Math.max(mainEnd, sideEnd);
+  } else {
+    for (const id of wide) row([id]);
+    for (let i = 0; i < narrow.length; i += 3) row(narrow.slice(i, i + 3));
+  }
+  return out;
+}

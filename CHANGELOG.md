@@ -1,3 +1,6 @@
+## 1.0.246
+- Dashboard: Auto arrange puts every card in a tidy, aligned order with no gaps (replaces Reset to default)
+
 ## 1.0.245
 - Clearer help text, also when read on the website
 

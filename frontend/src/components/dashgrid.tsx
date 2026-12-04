@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { useQueryClient } from "@tanstack/react-query";
 import ReactGridLayout, { useContainerWidth, verticalCompactor, type Compactor, type Layout, type LayoutItem } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
-import { MoreHorizontal, Pencil, Plus, RotateCcw, X } from "lucide-react";
+import { LayoutDashboard, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
 import { cx } from "../lib/format";
 import {
+  arrangeWidths,
+  autoArrange,
   cardName,
   DEFAULT_LAYOUT,
   GAP,
@@ -12,7 +14,10 @@ import {
   ROW_H,
   ROW_UNIT,
   saveDashLayout,
+  requestArrange,
   setDashEditing,
+  takeArrange,
+  useArrangeRequest,
   useDashLayout,
   type DashItem,
   type DashLayout,
@@ -62,6 +67,65 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
   /** bumped to make the grid re-read the layout after a refused drop or resize */
   const [rev, setRev] = useState(0);
   const visible = (l: DashLayout) => l.items.filter((i) => cards[i.id] != null);
+
+  // ---------------------------------------------------------------- Auto arrange
+  // Every card is drawn once, out of sight, at each width it may get, to learn the height
+  // its content needs; then autoArrange places them all and the cards glide there.
+  const [arranging, setArranging] = useState<{ save: boolean; width: number } | null>(null);
+  const probe = useRef<HTMLDivElement>(null);
+  const want = useArrangeRequest();
+  const startArrange = (save: boolean) => {
+    const w = flow.current?.clientWidth || containerRef.current?.clientWidth || width;
+    if (w > 0) setArranging({ save, width: w });
+  };
+  useEffect(() => {
+    if (!want || arranging) return;
+    takeArrange();
+    startArrange(!editing);
+  }, [want]);
+  const arrangeIds = (editing && draft ? draft : layout).items.map((i) => i.id).filter((id) => cards[id] != null);
+  const tileCount = arrangeIds.filter((id) => arrangeWidths(id, 4).length === 1).length;
+  // the newest of these when the measuring is done (a card may have appeared meanwhile)
+  const now = useRef({ arrangeIds, base: layout });
+  now.current = { arrangeIds, base: editing && draft ? draft : layout };
+  const colPx = (w: number) => (((arranging?.width ?? 0) - GAP * (COLS - 1)) / COLS) * w + GAP * (w - 1);
+  useEffect(() => {
+    if (!arranging) return;
+    const t = setTimeout(() => {
+      const hs = new Map<string, number>();
+      probe.current?.querySelectorAll<HTMLElement>("[data-probe]").forEach((el) => {
+        hs.set(el.dataset.probe!, Math.max(3, Math.ceil((el.getBoundingClientRect().height + GAP) / ROW_UNIT - 0.05)));
+      });
+      const { arrangeIds, base } = now.current;
+      const ids = arrangeIds.filter((id) => [...hs.keys()].some((k) => k.startsWith(id + ":")));
+      const placed = autoArrange(ids, (id, w) => hs.get(`${id}:${w}`) ?? ADD_H[id] ?? 10);
+      let bottom = bottomOf(placed);
+      const items = base.items.map((it) => {
+        const p = placed.find((q) => q.id === it.id);
+        if (p) return p;
+        const h = it.h ?? ADD_H[it.id] ?? 10; // not shown now (e.g. Phone uploads while WebDAV is off): below the rest
+        const out = { ...it, x: 0, y: bottom, h };
+        bottom += h;
+        return out;
+      });
+      const next = { items, hidden: base.hidden };
+      if (arranging.save) void saveDashLayout(qc, next);
+      else setDraft(next);
+      setArranging(null);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [arranging]);
+  const probeView = arranging && (
+    <div ref={probe} aria-hidden className="pointer-events-none invisible fixed top-0 left-0 -z-10 overflow-hidden" style={{ width: arranging.width, height: 1 }}>
+      {arrangeIds.flatMap((id) =>
+        arrangeWidths(id, tileCount).map((w) => (
+          <div key={`${id}:${w}`} data-probe={`${id}:${w}`} style={{ width: colPx(w) }}>
+            {cards[id]}
+          </div>
+        )),
+      )}
+    </div>
+  );
 
   /** What is on screen now, as places on the free grid (so Customize starts from it). */
   const measure = (l: DashLayout): DashLayout => {
@@ -156,10 +220,6 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
   };
   const done = () => {
     if (draft) void saveDashLayout(qc, draft);
-    setDashEditing(false);
-  };
-  const reset = () => {
-    void saveDashLayout(qc, null);
     setDashEditing(false);
   };
   useEffect(() => {
@@ -267,8 +327,9 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
             </ReactGridLayout>
           )}
         </div>
+        {probeView}
         {editing && (
-          <EditBar xl={xl} hidden={free.hidden.filter((h) => cards[h] != null)} adding={adding} setAdding={setAdding} onAdd={unhide} onReset={reset} onDone={done} />
+          <EditBar xl={xl} hidden={free.hidden.filter((h) => cards[h] != null)} adding={adding} setAdding={setAdding} onAdd={unhide} onArrange={() => startArrange(false)} arranging={!!arranging} onDone={done} />
         )}
       </>
     );
@@ -278,6 +339,8 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
   const order = isPlaced(layout) ? [...visible(layout)].sort((a, b) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0)) : visible(layout);
   const span = (w: number) => (xl ? w : w <= 6 ? 6 : 12);
   return (
+    <>
+    {probeView}
     <div ref={flow} className="grid grid-cols-1 items-start gap-4 sm:grid-cols-12">
       {order.map((it) => (
         <div
@@ -293,6 +356,7 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
         </div>
       ))}
     </div>
+    </>
   );
 }
 
@@ -302,7 +366,8 @@ function EditBar({
   adding,
   setAdding,
   onAdd,
-  onReset,
+  onArrange,
+  arranging,
   onDone,
 }: {
   xl: boolean;
@@ -310,7 +375,8 @@ function EditBar({
   adding: boolean;
   setAdding: (f: (v: boolean) => boolean) => void;
   onAdd: (id: string) => void;
-  onReset: () => void;
+  onArrange: () => void;
+  arranging: boolean;
   onDone: () => void;
 }) {
   return (
@@ -334,8 +400,8 @@ function EditBar({
           )}
         </div>
       )}
-      <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={onReset}>
-        Reset
+      <Button size="sm" variant="ghost" icon={<LayoutDashboard className="size-3.5" />} onClick={onArrange} disabled={arranging || !xl}>
+        Auto arrange
       </Button>
       <Button size="sm" variant="ghost" onClick={() => setDashEditing(false)}>
         Cancel
@@ -347,10 +413,10 @@ function EditBar({
   );
 }
 
-/** Sidebar → Dashboard ···: customize, bring back a hidden card, reset. */
+/** Sidebar → Dashboard ···: customize, bring back a hidden card, auto arrange. */
 export function DashMenu({ onPick }: { onPick?: () => void }) {
   const qc = useQueryClient();
-  const { layout, customized } = useDashLayout();
+  const { layout } = useDashLayout();
   const go = (fn: () => void) => {
     onPick?.();
     fn();
@@ -391,16 +457,15 @@ export function DashMenu({ onPick }: { onPick?: () => void }) {
       ))}
       <MenuSeparator />
       <MenuItem
-        icon={<RotateCcw className="size-4" />}
-        disabled={!customized}
+        icon={<LayoutDashboard className="size-4" />}
         onClick={() =>
           go(() => {
-            setDashEditing(false);
-            void saveDashLayout(qc, null);
+            navigate("/");
+            requestArrange();
           })
         }
       >
-        Reset to default
+        Auto arrange
       </MenuItem>
     </Menu>
   );
