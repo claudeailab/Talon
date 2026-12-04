@@ -17,6 +17,9 @@ struct TalonApp: App {
                 .environmentObject(session)
                 .environmentObject(PhotoBackup.shared)
                 .environmentObject(Pro.shared)
+            #if SCREENSHOTS
+                .onAppear { ScreenshotSignIn.apply(session) }
+            #endif
         }
     }
 }

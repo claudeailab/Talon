@@ -324,13 +324,18 @@ jobs:
         run: |
           pip install -q -r backend/requirements.txt cryptography httpx
           echo "127.0.0.1 nas.example.com" | sudo tee -a /etc/hosts
-          sudo ifconfig lo0 alias 192.168.1.50
+          sudo ifconfig lo0 alias 192.168.1.50 netmask 255.255.255.255
           mkdir -p "$RUNNER_TEMP/talon"
           cd backend
           sudo TALON_STATE="$RUNNER_TEMP/talon/state.json" PYTHONPATH=. "$(which python)" \
             ../ios/Screenshots/serve.py 443 "$RUNNER_TEMP/talon" > "$RUNNER_TEMP/talon.log" 2>&1 &
-          python ../ios/Screenshots/seed.py https://127.0.0.1 "$RUNNER_TEMP/pics"
-      - name: Build the app and its screenshot test
+          python ../ios/Screenshots/seed.py https://127.0.0.1 "$RUNNER_TEMP/pics" "$RUNNER_TEMP/shot.env"
+          cat "$RUNNER_TEMP/shot.env"
+          # both addresses answer, as the app will reach them
+          for u in https://nas.example.com https://192.168.1.50; do
+            curl -sk -X OPTIONS -D - -o /dev/null "$u/dav/" | grep -i '^x-talon-id' || { echo "::error::$u does not answer"; exit 1; }
+          done
+      - name: Build the app (screenshots build) and its screenshot test
         run: |
           brew install xcodegen && cd ios && xcodegen
           udid=$(xcrun simctl list devices available -j | python3 -c '
@@ -339,12 +344,11 @@ jobs:
           pro = [d for d in devs if d["name"] in ("iPhone 16 Pro", "iPhone 17 Pro")]   # 6.3", 1206 x 2622
           print(sorted(pro, key=lambda d: d["name"])[0]["udid"])')
           echo "UDID=$udid" >> "$GITHUB_ENV"
-          # typing goes to the on-screen keyboard (with the Mac's keyboard, the simulator drops keys)
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$udid"
           set -o pipefail
+          # SIDELOAD: Talon Pro unlocked; SCREENSHOTS: signs in by itself (ScreenshotSignIn.swift)
           xcodebuild build-for-testing -project Talon.xcodeproj -scheme Talon -destination "id=$udid" \
-            -derivedDataPath build SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) SIDELOAD' | tail -n 40   # Talon Pro unlocked
+            -derivedDataPath build SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) SIDELOAD SCREENSHOTS' | tail -n 40
       - name: Take the screenshots
         run: |
           cd ios
@@ -354,18 +358,34 @@ jobs:
           xcrun simctl addmedia "$UDID" "$RUNNER_TEMP"/pics/*.jpg
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Talon.app
           xcrun simctl privacy "$UDID" grant photos io.github.claudeailab.talon
-          mkdir -p "$RUNNER_TEMP/shots"
+          set -a; . "$RUNNER_TEMP/shot.env"; set +a
+          export TEST_RUNNER_TALON_SHOT_SERVER=https://nas.example.com TEST_RUNNER_TALON_SHOT_SECOND=https://192.168.1.50 \
+            TEST_RUNNER_TALON_SHOT_USER=alice TEST_RUNNER_TALON_SHOT_PASSWORD=talon \
+            TEST_RUNNER_TALON_SHOT_PIN="$TALON_SHOT_PIN" TEST_RUNNER_TALON_SHOT_ID="$TALON_SHOT_ID"
           set -o pipefail
-          TEST_RUNNER_SHOTS="$RUNNER_TEMP/shots" xcodebuild test-without-building -project Talon.xcodeproj -scheme Talon \
+          xcodebuild test-without-building -project Talon.xcodeproj -scheme Talon \
             -destination "id=$UDID" -derivedDataPath build -only-testing:TalonScreenshots \
             -resultBundlePath "$RUNNER_TEMP/shots.xcresult" | tail -n 80
-      - name: Attachments of the test (also when it failed)
+      - name: The screenshots, by name (also when a test failed)
         if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/shots.xcresult" --output-path "$RUNNER_TEMP/shots/test" || true
+          python3 - "$RUNNER_TEMP/shots" <<'PY'
+          import json, os, re, shutil, sys
+          out = sys.argv[1]
+          try:
+              tests = json.load(open(os.path.join(out, "test", "manifest.json")))
+          except OSError:
+              sys.exit(0)
+          for t in tests:
+              for a in t["attachments"]:
+                  m = re.match(r"(\d-[a-z]+)", a["suggestedHumanReadableName"])
+                  if m:
+                      shutil.copy(os.path.join(out, "test", a["exportedFileName"]), os.path.join(out, m.group(1) + ".png"))
+          PY
           cp "$RUNNER_TEMP/talon.log" "$RUNNER_TEMP/shots/" || true
-          ls -lR "$RUNNER_TEMP/shots"
+          ls -l "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

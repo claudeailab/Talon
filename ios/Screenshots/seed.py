@@ -1,18 +1,23 @@
 """Fills a demo Talon with photos for the App Store screenshots (see ios/Screenshots/README.md).
 
-    python seed.py https://127.0.0.1 <pictures dir>
+    python seed.py https://127.0.0.1 <pictures dir> <env file>
 
 Downloads the pictures (photos from picsum.photos, under the Unsplash licence) to <pictures
 dir>, puts them on the NAS, and leaves them there for the simulator's photo library.
+Writes the NAS's id and certificate fingerprint to <env file> (KEY=value lines), for the
+screenshots build of the app, which signs in by itself (TalonScreenshots/Screenshots.swift).
 """
+import hashlib
 import os
+import ssl
 import sys
+from urllib.parse import urlsplit
 import time
 from email.utils import formatdate
 
 import httpx
 
-BASE, PICS = sys.argv[1].rstrip("/"), sys.argv[2]
+BASE, PICS, ENV = sys.argv[1].rstrip("/"), sys.argv[2], sys.argv[3]
 USER, PASSWORD = "alice", "talon"
 
 # file name on the NAS → picture, days ago (the file's date)
@@ -67,6 +72,13 @@ def main() -> None:
     dav.request("MKCOL", "/Media/Photos/Summer 2026")
     for i, (pic, name) in enumerate(zip(SUMMER, NAMES)):
         put(f"Media/Photos/Summer 2026/{name}.jpg", pic, 150 - i)
+    # what the app checks: the certificate's SHA-256 ("AB:CD:…") and the NAS's id
+    u = urlsplit(BASE)
+    der = ssl.PEM_cert_to_DER_cert(ssl.get_server_certificate((u.hostname, u.port or 443)))
+    pin = ":".join(f"{b:02X}" for b in hashlib.sha256(der).digest())
+    nas_id = dav.request("OPTIONS", "/").headers["X-Talon-Id"]
+    with open(ENV, "w") as f:
+        f.write(f"TALON_SHOT_PIN={pin}\nTALON_SHOT_ID={nas_id}\n")
     print("Seeded", len(PLACES) + len(SUMMER), "photos")
 
 
