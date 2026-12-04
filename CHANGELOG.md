@@ -1,3 +1,6 @@
+## 1.0.245
+- Clearer help text, also when read on the website
+
 ## 1.0.244
 - Activity: new "WebDAV & iPhone app" filter
 

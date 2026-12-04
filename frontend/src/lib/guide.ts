@@ -42,8 +42,9 @@ export const GUIDE: Topic[] = [
         id: "what",
         title: "What Talon does",
         blocks: [
-          { p: "Talon turns this computer into a NAS: a file server for your home or office. It combines disks into a RAID array, creates volumes on them, and shares folders with Windows, macOS, Linux, iPhone and Android over the network." },
-          { p: "Everything is done in this web interface. You never need the command line." },
+          { p: "Talon turns a computer running Debian, Ubuntu or Raspberry Pi OS (a PC, mini-PC or Raspberry Pi) into a NAS: a file server for your home or office. It combines disks into a RAID array, creates volumes on them, and shares folders with Windows, macOS, Linux, iPhone and Android over the network." },
+          { p: "To install it, run this command on that computer: `curl -fsSL https://raw.githubusercontent.com/claudeailab/Talon/main/install.sh | bash`. When it finishes, it shows the address to open in your browser and how to sign in (see **Signing in** below)." },
+          { p: "From then on, everything is done in Talon in your browser. You never need the command line." },
         ],
       },
       {
@@ -198,7 +199,7 @@ export const GUIDE: Topic[] = [
           },
           { img: "raid-create", alt: "Create RAID: selecting disks" },
           { warn: "All data on the selected disks is erased." },
-          { p: "The array synchronises in the background, which can take several hours on large disks. You can already create a volume on it and use it while it does. Its card shows **Building** with the progress, the speed and the time left, and every disk shows **syncing**, with a light that sweeps across it; on the [Disks](" + t("disks") + ") page those disks are animated too." },
+          { p: "The array synchronises in the background, which can take several hours on large disks. You can already create a volume on it and use it while it does. Its card shows **Building** with the progress, the speed and the time left, and every disk shows **syncing**, with a light that sweeps across it; on the [Disks](/disks) page those disks are animated too." },
           { p: "Next step: create a volume on the array. See [Volumes](" + t("volumes") + ")." },
         ],
       },
@@ -339,7 +340,7 @@ export const GUIDE: Topic[] = [
         title: "OneDrive",
         blocks: [
           { p: "With [OneDrive](" + t("onedrive") + ") connected, **OneDrive** appears under **Cloud**. You can browse, upload, download, create folders, rename, move within OneDrive and delete. Deleted items go to the OneDrive recycle bin." },
-          { p: "Moving files between OneDrive and the NAS is not possible on this page: download and upload them, or create a OneDrive task." },
+          { p: "Moving files between OneDrive and the NAS is not possible in the Browser: download and upload them, or create a OneDrive task." },
         ],
       },
       {
@@ -349,7 +350,7 @@ export const GUIDE: Topic[] = [
           {
             list: [
               "**Previous versions**: in a file's **⋯** menu. When a backup from OneDrive replaced the file, the old copies are listed with their date. **Download** one, or **Restore** it: the current file then becomes a previous version, so nothing is lost.",
-              "**Recycle bin**: the button above the file list of a volume. It lists files deleted on this page, from Windows or macOS (in shared folders with the recycle bin turned on) and by a OneDrive task (a backup from OneDrive or a two-way sync), with where they were, who deleted them and when. Select files and click **Restore**, or **Restore** one; a file whose name is taken again is restored as \"name (restored)\". **Empty recycle bin** deletes everything in it for good.",
+              "**Recycle bin**: the button above the file list of a volume. It lists files deleted in the Browser, from Windows or macOS (in shared folders with the recycle bin turned on) and by a OneDrive task (a backup from OneDrive or a two-way sync), with where they were, who deleted them and when. Select files and click **Restore**, or **Restore** one; a file whose name is taken again is restored as \"name (restored)\". **Empty recycle bin** deletes everything in it for good.",
             ],
           },
           { p: "Both keep files for 30 days, then remove them for good." },
@@ -374,7 +375,7 @@ export const GUIDE: Topic[] = [
         blocks: [
           {
             list: [
-              "**New folder** creates a folder here.",
+              "**New folder** creates a folder in the folder you are viewing.",
               "Select items to **Rename**, **Move** (choose the destination, then **Move here**) or **Delete** them.",
             ],
           },
@@ -528,7 +529,7 @@ export const GUIDE: Topic[] = [
         id: "webdav",
         title: "WebDAV (apps and remote access)",
         blocks: [
-          { p: "WebDAV makes the shared folders available over HTTPS, the same address as this web interface followed by **/dav/**. It works where SMB cannot, for example from a phone outside your home through a Cloudflare tunnel, and with photo backup apps and file managers that support WebDAV." },
+          { p: "WebDAV makes the shared folders available over HTTPS, the same address you open Talon with, followed by **/dav/**. It works where SMB cannot, for example from a phone outside your home through a Cloudflare tunnel, and with photo backup apps and file managers that support WebDAV." },
           {
             steps: [
               "On the [Services](/services) page, turn on **WebDAV** and copy the address with the button next to it.",
@@ -556,7 +557,7 @@ export const GUIDE: Topic[] = [
               "**Photos** (Talon Pro; browsing files is free): choose a **Folder**, then **Back up now**. **Backup Photos** and **Backup Videos** choose what is sent; **Backup Automatically** sends new photos and videos each time you open the app, and in the background when iOS allows it. Administrators can choose any folder on a volume (listed as **Volume <name>**), others a folder in a shared folder they may change. Photos go into a folder per year and month (the month written like **Settings → General → Format**, e.g. 2026/11-2026), as the original files with their dates; each photo is uploaded once.",
             ],
           },
-          { tip: "With **Back up automatically** on, new photos are also sent without opening the app: iOS wakes Talon in the background now and then (usually at night while charging) and uploads them by itself. For a fixed moment, add a Shortcuts automation, for example **Charger is connected → Backup Photos (Talon)**. iOS skips background work in Low Power Mode and after the app was swiped away in the app switcher." },
+          { tip: "With **Backup Automatically** on, new photos are also sent without opening the app: iOS wakes Talon in the background now and then (usually at night while charging) and uploads them by itself. For a fixed moment, add a Shortcuts automation, for example **Charger is connected → Backup Photos (Talon)**. iOS skips background work in Low Power Mode and after the app was swiped away in the app switcher." },
           { p: "**Behind a sign-in page** (Cloudflare Access, Authentik, Authelia…): the app shows that page when it is needed and keeps the sign-in until your provider ends it. Automatic backups pause when it ends, until you open the app and sign in again; to avoid this, lengthen the session time with your provider, or add an app token from your provider under **Settings → Advanced → Sign-in tokens** (a name, and the headers your provider names for it). Some services take at most 100 MB per upload (e.g. Cloudflare's free plan), so very large videos only back up at home. The **?** at the top of Files opens the app's Help." },
         ],
       },
@@ -566,7 +567,7 @@ export const GUIDE: Topic[] = [
     id: "users",
     title: "Users & Groups",
     group: "Sharing",
-    summary: "Accounts for shared folders and for this web interface.",
+    summary: "Accounts for shared folders and for signing in to Talon.",
     page: { to: "/users", label: "Open Users & Groups" },
     sections: [
       {
@@ -577,12 +578,12 @@ export const GUIDE: Topic[] = [
             steps: [
               "On the [Users & Groups](/users) page, click **Add user**.",
               "Enter a **User name**, optionally a **Full name**, and a **Password** twice. This password is also used to open shared folders.",
-              "Turn on **Administrator** only for people who should manage the NAS in this web interface. Administrators can open every shared folder and volume.",
+              "Turn on **Administrator** only for people who should manage the NAS in Talon. Administrators can open every shared folder and volume.",
               "Under **Shared folders**, choose **Read only** or **Read & write** for each shared folder this user may open; the others stay **No access**.",
               "Click **Create user**.",
             ],
           },
-          { p: "A user who is not an administrator sees only the shared folders given to them (here, on the [Shared Folders](/shares) page, or through a group), over Windows and Mac file sharing, WebDAV and the iPhone app. A new shared folder starts with no user access." },
+          { p: "A user who is not an administrator sees only the shared folders given to them (on the [Shared Folders](/shares) page, or through a group), over Windows and Mac file sharing, WebDAV and the iPhone app. A new shared folder starts with no user access." },
           { img: "users", alt: "Users and groups" },
           { p: "In a user's **⋯** menu you can **Edit** them (name and password), **Disable** or **Enable** them and **Delete** them. Files a deleted user created stay on the volumes." },
           { p: "At least one user must always be able to sign in to the web interface: a local administrator or an Entra ID user with web access. The sign-in page shows the user name and password only while an enabled local administrator exists." },
@@ -612,7 +613,7 @@ export const GUIDE: Topic[] = [
           {
             steps: [
               "Open **Entra ID Users** and click **Add Entra ID users**.",
-              "Search your organization's directory, tick the people you want and click **Add**. They can now sign in to this web interface with **Sign in with Microsoft** and manage the NAS.",
+              "Search your organization's directory, tick the people you want and click **Add**. They can now sign in to Talon with **Sign in with Microsoft** and manage the NAS.",
               "To take away someone's access without removing them, choose **Edit** in their **⋯** menu and turn off **Web interface**.",
             ],
           },
@@ -647,7 +648,7 @@ export const GUIDE: Topic[] = [
               "**Name**: check the summary and click **Create and back up now**.",
             ],
           },
-          { p: "The disk is recognised wherever you connect it. Backups are in the folder **Talon Backup** on the disk, one folder per volume, as normal files. Recycle bins and earlier versions of files are not copied. Give the disk a **Disk name** in the first step (a prepared disk is called Talon Backup unless you choose another); each backup shows **Disk** with that name; change it later with the pencil next to it (or **Rename disk** in the ⋯ menu). A prepared disk uses ext4: Linux opens it directly, Windows and macOS need an extra tool; restoring through Talon always works. You get an email when a backup completes or fails." },
+          { p: "The disk is recognised wherever you connect it. Backups are in the folder **Talon Backup** on the disk, one folder per volume, as normal files. Recycle bins and earlier versions of files are not copied. Give the disk a **Disk name** in the **Disk** step (a prepared disk is called Talon Backup unless you choose another); each backup shows **Disk** with that name; change it later with the pencil next to it (or **Rename disk** in the ⋯ menu). A prepared disk uses ext4: Linux opens it directly, Windows and macOS need an extra tool; restoring through Talon always works. You get an email when a backup completes or fails." },
         ],
       },
       {
@@ -667,7 +668,7 @@ export const GUIDE: Topic[] = [
     id: "onedrive",
     title: "OneDrive",
     group: "Cloud and alerts",
-    summary: "Back up or sync folders between this NAS and Microsoft OneDrive.",
+    summary: "Back up or sync folders between the NAS and Microsoft OneDrive.",
     page: { to: "/onedrive", label: "Open OneDrive" },
     before: [
       "A Microsoft Entra ID app, set up once in **Settings → Entra ID**. See [Entra ID](" + t("entra") + "). OneDrive cannot sign in without it.",
@@ -797,7 +798,7 @@ export const GUIDE: Topic[] = [
         id: "sso",
         title: "Entra ID Users and Sign in with Microsoft",
         blocks: [
-          { p: "People from your organization can use Talon and sign in with their Microsoft account. See [Entra ID Users](" + t("users") + "). It needs the **Application permission** **User.Read.All** with **Grant admin consent** (step 5 above); **Test** then shows **Directory users** as passed." },
+          { p: "People from your organization can use Talon and sign in with their Microsoft account. See [Entra ID Users](" + t("users") + "). It needs the **Application permission** **User.Read.All** with **Grant admin consent** (step 4 above); **Test** then shows **Directory users** as passed." },
           { tip: "Open Talon at the same address as the **Redirect URI** you registered. A different address (for example a Cloudflare domain) needs its own Redirect URI in the Entra portal." },
         ],
       },
@@ -847,7 +848,7 @@ export const GUIDE: Topic[] = [
         id: "thresholds",
         title: "3. Thresholds",
         blocks: [
-          { p: "On the [Notifications](/notifications?tab=thresholds) page, the **Thresholds** tab sets when Talon warns you. The limits apply to the bell and emails, also without SMTP." },
+          { p: "On the [Notifications](/notifications?tab=thresholds) page, the **Thresholds** tab sets when Talon warns you. The limits apply to the bell and to emails; the bell uses them even when email is not set up." },
           {
             list: [
               "**Disk temperature**: a limit for **Hard disks (HDD)**, **SATA SSDs** and **NVMe SSDs**, because SSDs run warmer. Each shows the current temperatures of those disks.",
@@ -958,7 +959,7 @@ export const GUIDE: Topic[] = [
         title: "System",
         blocks: [
           { p: "Opening the **System** tab checks for operating system updates straight away, with a progress bar. **Security updates** (red) fix known security holes and are listed first; **Other updates** (yellow) are bug fixes and improvements. Both lists start closed; click a heading to see its updates." },
-          { p: "**Install all** installs them with a progress bar. Configuration files you changed are kept. When Samba or NFS itself is updated, it restarts: shared folders are unavailable for a few seconds. Talon says so before you install. When an update needs a restart, for example a new Linux kernel, **Restart to finish** appears here and in the bell." },
+          { p: "**Install all** installs them with a progress bar. Configuration files you changed are kept. When Samba or NFS itself is updated, it restarts: shared folders are unavailable for a few seconds. Talon says so before you install. When an update needs a restart, for example a new Linux kernel, **Restart to finish** appears on the **System** tab and in the bell." },
           { p: "Waiting security updates show in the bell, and you get an email about new ones unless they install automatically." },
         ],
       },
@@ -1133,8 +1134,8 @@ export const GUIDE: Topic[] = [
         id: "signin",
         title: "I cannot sign in",
         blocks: [
-          { p: "Only administrators can sign in. Use the login the installer showed when it finished (see [Getting started](" + t("start") + ")), or ask an administrator to turn on **Administrator** for your account on the [Users & Groups](/users) page." },
-          { p: "If the sign-in page says your browser did not keep the sign-in, delete this site's cookies (or use a private window) and sign in again." },
+          { p: "Only administrators and people added from Entra ID can sign in. Use the login the installer showed when it finished (see [Getting started](" + t("start") + ")), or ask an administrator to turn on **Administrator** for your account on the [Users & Groups](/users) page." },
+          { p: "If the sign-in page says your browser did not keep the sign-in, delete the browser's cookies for Talon's address (or use a private window) and sign in again." },
         ],
       },
       {
