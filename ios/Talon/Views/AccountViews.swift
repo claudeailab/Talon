@@ -66,6 +66,8 @@ struct AddressView: View {
     @State private var trust: (url: URL, fingerprint: String)?
     @State private var gate: URL?
     @State private var confirmRemove = false
+    /// iOS is asking whether Talon may use the local network
+    @State private var asking = false
 
     var body: some View {
         Form {
@@ -91,7 +93,12 @@ struct AddressView: View {
                     } header: {
                         Text("Second address")
                     } footer: {
-                        Text("Talon first checks, without your password, that this address leads to the same NAS.")
+                        if asking {
+                            Text("Tap Allow when iOS asks whether Talon may find devices on your local network.")
+                                .foregroundStyle(Color.accentColor)
+                        } else {
+                            Text("Talon first checks, without your password, that this address leads to the same NAS.")
+                        }
                     }
                 } else {
                     Section {
@@ -147,6 +154,15 @@ struct AddressView: View {
         busy = true
         error = nil
         defer { busy = false }
+        // the first time, iOS asks whether Talon may use the local network: wait for the answer
+        if Account.isLocal(url) {
+            let reach = await LocalNetwork.reach(url) { asking = true }
+            asking = false
+            if reach == .notAllowed {
+                error = LocalNetwork.notAllowedText
+                return
+            }
+        }
         var b = a
         b.second = url
         b.secondPin = pin

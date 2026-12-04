@@ -11,6 +11,8 @@ struct ConnectView: View {
     @State private var trust: (account: Account, fingerprint: String)?
     @State private var access = GatePass()
     @State private var gate: URL?
+    /// iOS is asking whether Talon may use the local network
+    @State private var asking = false
 
     private var ready: Bool { Account.normalize(server) != nil && !user.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty }
 
@@ -42,6 +44,12 @@ struct ConnectView: View {
                 Text("Talon user")
             } footer: {
                 Text("A user from Users & Groups in Talon. You see the shared folders that user may open. WebDAV must be on under Services.")
+            }
+            if asking {
+                Section {
+                    Label("Tap Allow when iOS asks whether Talon may find devices on your local network.", systemImage: "wifi")
+                        .foregroundStyle(Color.accentColor)
+                }
             }
             if let error {
                 Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
@@ -82,6 +90,15 @@ struct ConnectView: View {
         busy = true
         error = nil
         defer { busy = false }
+        // the first time, iOS asks whether Talon may use the local network: wait for the answer
+        if Account.isLocal(url) {
+            let reach = await LocalNetwork.reach(url) { asking = true }
+            asking = false
+            if reach == .notAllowed {
+                error = LocalNetwork.notAllowedText
+                return
+            }
+        }
         let account = Account(server: url, user: user.trimmingCharacters(in: .whitespaces).lowercased(), pin: pin)
         let client = DavClient(account: account, password: password, access: access)
         do {
