@@ -19,6 +19,9 @@ struct TalonApp: App {
                 .environmentObject(session)
                 .environmentObject(PhotoBackup.shared)
                 .environmentObject(Pro.shared)
+                // Talon in the Files app while signed in
+                .onAppear { FilesDomain.update(signedIn: session.account != nil) }
+                .onChange(of: session.account) { a in FilesDomain.update(signedIn: a != nil) }
             #if SCREENSHOTS
                 .onAppear { ScreenshotSignIn.apply(session) }
             #endif

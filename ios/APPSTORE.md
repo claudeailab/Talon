@@ -67,6 +67,16 @@ extension share the sign-in through a keychain group (`TEAMID.io.github.claudeai
 which every provisioning profile allows: nothing to set up on the developer site. The upload
 checks that both kept the group before anything is sent.
 
+It also contains the Files extension (Talon under Locations in the Files app, bundle ID
+`io.github.claudeailab.talon.files`). The Files app requires an **App Group** shared by the app
+and that extension, `group.io.github.claudeailab.talon`. The API key cannot set that up, so it is
+done once on developer.apple.com → Certificates, Identifiers & Profiles:
+1. Identifiers → **+** → App Groups → description `Talon`, identifier `group.io.github.claudeailab.talon`.
+2. Identifiers → `io.github.claudeailab.talon` → tick **App Groups** → Configure → the group → Save.
+3. Identifiers → **+** → App IDs → App → description `Talon Files`, explicit bundle ID
+   `io.github.claudeailab.talon.files` → tick **App Groups** → Continue → Register; then open it →
+   App Groups → Configure → the group → Save.
+
 ## 5. The store page
 
 App Store Connect → your app → **iOS App 1.0**:
@@ -190,6 +200,7 @@ from Apple appear under **App Review** (you also get an email); after changing N
 
 ```
 • Save to Talon: share photos, videos and files from any app straight to a folder on your NAS
+• Talon in the Files app: open, save and delete files on your NAS from any app
 • A short tour of Talon the first time you open it
 ```
 

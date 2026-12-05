@@ -17,6 +17,7 @@ targets:
     sources: [Talon]
     dependencies:
       - target: TalonShare          # "Save to Talon" in the Share sheet, embedded in the app
+      - target: TalonFiles          # Talon in the Files app, embedded in the app
     scheme:
       testTargets: [TalonScreenshots]   # the App Store screenshots (ios/Screenshots/README.md)
     settings:
@@ -72,6 +73,32 @@ targets:
               NSExtensionActivationSupportsFileWithMaxCount: 50
               NSExtensionActivationSupportsImageWithMaxCount: 50
               NSExtensionActivationSupportsMovieWithMaxCount: 50
+  TalonFiles:
+    type: app-extension
+    platform: iOS
+    # the app's connection code, compiled in again: the extension runs on its own
+    sources: [TalonFiles, Talon/Net/Account.swift, Talon/Net/DavClient.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.claudeailab.talon.files
+        CODE_SIGN_ENTITLEMENTS: TalonFiles/TalonFiles.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Talon
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Talon connects to your NAS on your home network.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+    info:
+      path: TalonFiles/Info.plist
+      properties:
+        CFBundleDisplayName: Talon
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.fileprovider-nonui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FileProviderExtension
+          NSExtensionFileProviderDocumentGroup: group.io.github.claudeailab.talon
+          NSExtensionFileProviderSupportsEnumeration: true
   TalonScreenshots:
     type: bundle.ui-testing
     platform: iOS

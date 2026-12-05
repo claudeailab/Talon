@@ -292,12 +292,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 40
           # An unsigned archive carries no entitlements, and the export keeps only those found
           # in the archive's signatures. Sign the extension, then the app, locally (no
-          # certificate) with their entitlements, so the export keeps the shared keychain group.
+          # certificate) with their entitlements, so the export keeps the shared keychain group
+          # and the app group (Talon in the Files app).
           app=build/Talon.xcarchive/Products/Applications/Talon.app
           ents() { sed "s/\$(AppIdentifierPrefix)/$APPLE_TEAM_ID./g" "$1" > "$2"; }
           ents TalonShare/TalonShare.entitlements build/share.entitlements
+          ents TalonFiles/TalonFiles.entitlements build/files.entitlements
           ents Talon/Talon.entitlements build/app.entitlements
           codesign --force --sign - --entitlements build/share.entitlements "$app/PlugIns/TalonShare.appex"
+          codesign --force --sign - --entitlements build/files.entitlements "$app/PlugIns/TalonFiles.appex"
           codesign --force --sign - --entitlements build/app.entitlements "$app"
           cat > build/ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
@@ -313,11 +316,17 @@ jobs:
           xcodebuild -exportArchive -archivePath build/Talon.xcarchive -exportPath build/export \
             -exportOptionsPlist build/ExportOptions.plist "${auth[@]}" | tail -n 40
           ipa=$(ls build/export/*.ipa)
-          # the app and its Share extension must keep the shared keychain group (their sign-in)
+          # the app and its extensions must keep the shared keychain group (their sign-in),
+          # the app and the Files extension also the app group
           rm -rf build/check && mkdir build/check && unzip -q "$ipa" -d build/check
-          for b in build/check/Payload/Talon.app build/check/Payload/Talon.app/PlugIns/TalonShare.appex; do
+          p=build/check/Payload/Talon.app
+          for b in "$p" "$p/PlugIns/TalonShare.appex" "$p/PlugIns/TalonFiles.appex"; do
             codesign -d --entitlements - "$b" 2>/dev/null | grep -q "$APPLE_TEAM_ID.io.github.claudeailab.talon.shared" \
               || { echo "::error::$(basename "$b") lost its keychain group; nothing was uploaded"; exit 1; }
+          done
+          for b in "$p" "$p/PlugIns/TalonFiles.appex"; do
+            codesign -d --entitlements - "$b" 2>/dev/null | grep -q "group.io.github.claudeailab.talon" \
+              || { echo "::error::$(basename "$b") lost its app group; nothing was uploaded"; exit 1; }
           done
           # Apple's own checks first: nothing is sent to App Store Connect unless they pass
           echo "Validating $ipa with Apple"
