@@ -61,6 +61,12 @@ the algorithms mentioned above**; it is already declared in the app).
 You can install it on your iPhone straight away with **TestFlight** (internal testing),
 no sideloading.
 
+The app contains the Share extension ("Save to Talon", bundle ID `io.github.claudeailab.talon.share`).
+The upload registers that App ID by itself (automatic signing with the API key). The app and the
+extension share the sign-in through a keychain group (`TEAMID.io.github.claudeailab.talon.shared`),
+which every provisioning profile allows: nothing to set up on the developer site. The upload
+checks that both kept the group before anything is sent.
+
 ## 5. The store page
 
 App Store Connect → your app → **iOS App 1.0**:
@@ -179,6 +185,13 @@ from Apple appear under **App Review** (you also get an email); after changing N
 **Update Review** on the version page and **Resubmit to App Review** on the submission page.
 
 ## Next versions
+
+**What's New in 1.3** (draft):
+
+```
+• Save to Talon: share photos, videos and files from any app straight to a folder on your NAS
+• A short tour of Talon the first time you open it
+```
 
 **What's New in 1.2** (4000 characters max):
 

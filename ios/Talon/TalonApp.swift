@@ -9,6 +9,8 @@ struct TalonApp: App {
     init() {
         // makes "Backup Photos" show up in the Shortcuts app right after installing
         TalonShortcuts.updateAppShortcutParameters()
+        // the sign-in, also for "Save to Talon" in the Share sheet (once, from earlier versions)
+        Keychain.shareSaved()
     }
 
     var body: some Scene {

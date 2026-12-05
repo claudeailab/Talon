@@ -120,18 +120,65 @@ struct SignInToken: Codable, Equatable, Identifiable {
 enum Keychain {
     private static let service = "io.github.claudeailab.talon"
 
+    /// The keychain group shared with the Share extension and the Files app extension
+    /// ("TEAMID.io.github.claudeailab.talon.shared"), so they use the app's sign-in. nil when
+    /// this build has no such group: everything then stays in the app's own keychain, as before.
+    static let sharedGroup: String? = {
+        guard let prefix = teamPrefix() else { return nil }
+        let group = prefix + "io.github.claudeailab.talon.shared"
+        let probe: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service + ".probe",
+            kSecAttrAccount as String: "probe",
+            kSecAttrAccessGroup as String: group,
+        ]
+        SecItemDelete(probe as CFDictionary)
+        var add = probe
+        add[kSecValueData as String] = Data()
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        let ok = SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        SecItemDelete(probe as CFDictionary)
+        return ok ? group : nil
+    }()
+
+    /// "TEAMID." from the group a new item gets by default
+    private static func teamPrefix() -> String? {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service + ".team",
+            kSecAttrAccount as String: "team",
+        ]
+        SecItemDelete(q as CFDictionary)
+        var add = q
+        add[kSecValueData as String] = Data()
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        add[kSecReturnAttributes as String] = true
+        var out: AnyObject?
+        let status = SecItemAdd(add as CFDictionary, &out)
+        SecItemDelete(q as CFDictionary)
+        guard status == errSecSuccess, let attrs = out as? [String: Any],
+              let group = attrs[kSecAttrAccessGroup as String] as? String, let dot = group.firstIndex(of: ".") else { return nil }
+        return String(group[...dot])
+    }
+
     static func set(_ value: String, for key: String) {
         delete(key)
-        let q: [String: Any] = [
+        var q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: key,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
             kSecValueData as String: Data(value.utf8),
         ]
+        if let sharedGroup {
+            q[kSecAttrAccessGroup as String] = sharedGroup
+            if SecItemAdd(q as CFDictionary, nil) == errSecSuccess { return }
+            q.removeValue(forKey: kSecAttrAccessGroup as String)
+        }
         SecItemAdd(q as CFDictionary, nil)
     }
 
+    /// looks in every group this app or extension may read (the shared one and its own)
     static func get(_ key: String) -> String? {
         let q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -152,6 +199,19 @@ enum Keychain {
             kSecAttrAccount as String: key,
         ]
         SecItemDelete(q as CFDictionary)
+    }
+
+    /// Moves what earlier versions kept in the app's own keychain into the shared group
+    /// (once; the app calls it when it starts).
+    static func shareSaved() {
+        guard sharedGroup != nil, !UserDefaults.standard.bool(forKey: "keychain.shared") else { return }
+        for key in ["password", "gate", "tokens", "account"] {
+            if let v = get(key) { set(v, for: key) }
+        }
+        if get("account") == nil, let data = UserDefaults.standard.data(forKey: "account"), let s = String(data: data, encoding: .utf8) {
+            set(s, for: "account")
+        }
+        UserDefaults.standard.set(true, forKey: "keychain.shared")
     }
 }
 
@@ -201,9 +261,7 @@ final class Session: ObservableObject {
         return c
     }
 
-    private func save(_ a: Account) {
-        if let data = try? JSONEncoder().encode(a) { UserDefaults.standard.set(data, forKey: "account") }
-    }
+    private func save(_ a: Account) { SavedAccount.save(a) }
 
     private func askPassword() {
         guard client != nil, !passwordPrompt else { return }
@@ -262,6 +320,7 @@ final class Session: ObservableObject {
         SignInToken.save([])
         UserDefaults.standard.removeObject(forKey: "account")
         UserDefaults.standard.removeObject(forKey: "route.last")
+        Keychain.delete("account")
         Keychain.delete("password")
         access = GatePass()
         access.save()
@@ -301,9 +360,16 @@ final class Session: ObservableObject {
 /// The signed-in NAS for work that runs without the app's screens (background backups,
 /// the Shortcuts action): from the same saved settings and Keychain as the app.
 enum SavedAccount {
+    /// the app keeps it in its settings; the extensions read the copy in the shared keychain
     static func load() -> Account? {
-        guard let data = UserDefaults.standard.data(forKey: "account") else { return nil }
+        guard let data = UserDefaults.standard.data(forKey: "account") ?? Keychain.get("account").map({ Data($0.utf8) }) else { return nil }
         return try? JSONDecoder().decode(Account.self, from: data)
+    }
+
+    static func save(_ a: Account) {
+        guard let data = try? JSONEncoder().encode(a) else { return }
+        UserDefaults.standard.set(data, forKey: "account")
+        if let s = String(data: data, encoding: .utf8) { Keychain.set(s, for: "account") }
     }
 
     /// A connection over the best address (home when it answers, else away).

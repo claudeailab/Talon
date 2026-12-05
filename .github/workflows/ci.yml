@@ -290,6 +290,15 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath build/Talon.xcarchive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 40
+          # An unsigned archive carries no entitlements, and the export keeps only those found
+          # in the archive's signatures. Sign the extension, then the app, locally (no
+          # certificate) with their entitlements, so the export keeps the shared keychain group.
+          app=build/Talon.xcarchive/Products/Applications/Talon.app
+          ents() { sed "s/\$(AppIdentifierPrefix)/$APPLE_TEAM_ID./g" "$1" > "$2"; }
+          ents TalonShare/TalonShare.entitlements build/share.entitlements
+          ents Talon/Talon.entitlements build/app.entitlements
+          codesign --force --sign - --entitlements build/share.entitlements "$app/PlugIns/TalonShare.appex"
+          codesign --force --sign - --entitlements build/app.entitlements "$app"
           cat > build/ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -304,6 +313,12 @@ jobs:
           xcodebuild -exportArchive -archivePath build/Talon.xcarchive -exportPath build/export \
             -exportOptionsPlist build/ExportOptions.plist "${auth[@]}" | tail -n 40
           ipa=$(ls build/export/*.ipa)
+          # the app and its Share extension must keep the shared keychain group (their sign-in)
+          rm -rf build/check && mkdir build/check && unzip -q "$ipa" -d build/check
+          for b in build/check/Payload/Talon.app build/check/Payload/Talon.app/PlugIns/TalonShare.appex; do
+            codesign -d --entitlements - "$b" 2>/dev/null | grep -q "$APPLE_TEAM_ID.io.github.claudeailab.talon.shared" \
+              || { echo "::error::$(basename "$b") lost its keychain group; nothing was uploaded"; exit 1; }
+          done
           # Apple's own checks first: nothing is sent to App Store Connect unless they pass
           echo "Validating $ipa with Apple"
           xcrun altool --validate-app -f "$ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" \
