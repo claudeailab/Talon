@@ -157,11 +157,13 @@ class Duplicates:
     # ------------------------------------------------------------ info
     def info(self, user: str) -> dict:
         self._user(user)
+        # the progress first: once it says done, the result read after it is the new one
+        prog = dict(self.progress)
+        busy = prog if prog.get("user") == user else (
+            {"state": "busy", "user": prog.get("user")} if prog.get("state") in ("scanning", "fixing") else {"state": "idle"})
         data = self._load(user)
         res = data.get("result")
         folders = [{"share": f["share"], "access": f["access"]} for f in self.folders(user)]
-        busy = self.progress if self.progress.get("user") == user else (
-            {"state": "busy", "user": self.progress.get("user")} if self.progress.get("state") in ("scanning", "fixing") else {"state": "idle"})
         return {"user": user, "folders": folders, "progress": busy,
                 "result": self._public(res) if res else None,
                 "fixes": [{**{k: v for k, v in fx.items() if k != "moved"}, "count": len(fx["moved"])}
