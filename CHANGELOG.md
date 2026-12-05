@@ -1,3 +1,8 @@
+## 1.0.254
+- Scheduled shows everything Talon runs by itself (tonight, the week, all jobs), what could go wrong, and a one-click fix
+- Updates and restarts wait for running backups, virus scans and scripts; missed backups and scans catch up after the NAS was off
+- Restart and Shut down list running jobs and can wait until they finish
+
 ## 1.0.253
 - Guide: how the iPhone app backs up photos in the background, and where to see that it did
 

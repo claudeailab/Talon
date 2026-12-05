@@ -865,6 +865,9 @@ class CloudSync:
                     if t["id"] not in self._running and self._due(t, now):
                         self.run_task(t["id"], "schedule")
                     elif t["id"] not in self._running and self._full_due(t, now):
+                        coord = getattr(self.nas, "coord", None)
+                        if coord and not coord.may_start_heavy("onedrive_full"):
+                            continue          # waits for a backup, scan or update (Scheduled → Rules)
                         self.run_task(t["id"], "schedule", mode="full")
             except Exception:   # noqa: BLE001 - the scheduler must keep running
                 pass

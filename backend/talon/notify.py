@@ -27,6 +27,7 @@ EVENTS: Dict[str, tuple] = {
     "os_updates": ("Operating system security updates", True),
     "virus": ("Virus found", True),
     "usb_backup": ("Backup completed or failed", True),
+    "schedule": ("Scheduled jobs that could go wrong tonight", True),
     "login_failed": ("Failed sign-in attempt", True),
 }
 

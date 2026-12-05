@@ -207,6 +207,8 @@ class Antivirus:
             raise UserError("Invalid day")
         new = {"volumes": volumes, "schedule": schedule, "time": t, "weekday": wd}
         self.state.update(lambda d: d.setdefault("antivirus", {}).__setitem__("settings", new))
+        if (schedule, t, wd) != (cur["schedule"], cur["time"], cur["weekday"]):
+            self._mark_scheduled()            # a new time counts from now: it does not start at once as missed
         if new != cur:
             when = "off" if schedule == "off" else f"{schedule} at {t}"
             self.state.log_activity(user, f"Antivirus settings saved (scheduled scan: {when})", "info", "settings")
@@ -375,23 +377,39 @@ class Antivirus:
         self.state.log_activity(user, f"Deleted {item['path']} ({item['virus']}) from the quarantine", "info", "antivirus")
 
     # ------------------------------------------------------------ schedule
+    def scan_due(self, now: Optional[float] = None) -> bool:
+        """The scheduled scan is due: its time (and day) has come since it last ran, also when the
+        NAS was off or restarting then (for some hours, Scheduled → Rules), and no other heavy
+        job or update keeps it waiting."""
+        from .coordinate import last_occurrence
+        s = self.settings()
+        if s["schedule"] == "off":
+            return False
+        now = now or time.time()
+        coord = getattr(self.nas, "coord", None)
+        occ = last_occurrence(s["time"], now, s["weekday"] if s["schedule"] == "weekly" else None)
+        hours = coord.catch_up_hours(occ) if coord else 0.1
+        saved = self._saved()
+        done = max(saved.get("sched_at") or 0, (saved.get("last_scan") or {}).get("at") or 0)
+        if not done:                          # first seen (or from before 1.0.254): from now on
+            self._mark_scheduled(now)
+            return False
+        if occ <= done or now - occ > hours * 3600:
+            return False
+        return coord.may_start_heavy("antivirus") if coord else True
+
+    def _mark_scheduled(self, at: Optional[float] = None) -> None:
+        at = at or time.time()
+        self.state.update(lambda d: d.setdefault("antivirus", {}).__setitem__("sched_at", at))
+
     def background_loop(self, stop: threading.Event) -> None:
-        last_run = ""
         while not stop.wait(30):
             try:
-                s = self.settings()
-                if s["schedule"] == "off" or not self.enabled() or not self.installed():
+                if not self.enabled() or not self.installed() or self.progress.get("state") == "running":
                     continue
-                now = time.localtime()
-                if time.strftime("%H:%M", now) != s["time"]:
-                    continue
-                if s["schedule"] == "weekly" and now.tm_wday != s["weekday"]:
-                    continue
-                key = time.strftime("%Y-%m-%d %H:%M", now)
-                if key == last_run or self.progress.get("state") == "running":
-                    continue
-                last_run = key
-                self.scan("talon", s["volumes"])
+                if self.scan_due():
+                    self._mark_scheduled()
+                    self.scan("talon", self.settings()["volumes"])
             except Exception:   # noqa: BLE001
                 pass
 

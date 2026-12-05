@@ -184,6 +184,9 @@ ACTIONS = {
     "POST /api/scheduled/{tid}/{action}": ("scheduled", None),
     "PUT /api/settings": ("settings", "Updated the general settings"),
     "POST /api/system/power": ("system", None),
+    "DELETE /api/system/power": ("system", None),
+    "PUT /api/scheduling/rules": ("settings", None),
+    "POST /api/scheduling/move": ("settings", None),
 }
 
 
@@ -195,6 +198,8 @@ def create_app(cfg, platform) -> FastAPI:
     server = {"started": time.time()}
     webdav = WebDav(nas, platform, cfg.demo)
     updater = (DemoUpdater if cfg.demo else Updater)(cfg, nas.state)
+    updater.coord = nas.coord
+    nas.coord.updater = updater
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
@@ -1147,15 +1152,50 @@ def create_app(cfg, platform) -> FastAPI:
     def system(_u: str = Depends(current_user)):
         return {**platform.system_info(), "version": updater.current}
 
-    @app.post("/api/system/power")
-    def power(action: str = Body(..., embed=True), user: str = Depends(current_user)):
-        nas.state.log_activity(user, f"System {action} requested", "warning")
+    def do_power(action: str) -> None:
         platform.power(action)
         if cfg.demo and action == "reboot":            # a simulated restart of about 8 seconds
             updater.restarting_until = time.time() + 8
             server["started"] = time.time() + 8
             nas.state.update(lambda d: d.setdefault("os_updates", {}).__setitem__("demo_restart", False))
+
+    nas.coord.power = do_power                         # a restart that waited for running jobs, too
+
+    @app.post("/api/system/power")
+    def power(action: str = Body(...), when: str = Body("now"), user: str = Depends(current_user)):
+        # "idle": once the backups, scans, scripts and updates running now are done
+        r = nas.coord.request_power(action, when, user)
+        if r["waiting"]:
+            return r
+        nas.state.log_activity(user, f"System {action} requested", "warning")
+        do_power(action)
+        return {"ok": True, "waiting": False}
+
+    @app.delete("/api/system/power")
+    def power_cancel(user: str = Depends(current_user)):
+        nas.coord.cancel_power(user)
         return {"ok": True}
+
+    # ---------------------------------------------------------------- scheduling (all jobs)
+    @app.get("/api/scheduling")
+    def scheduling(days: int = 1, _u: str = Depends(current_user)):
+        if days not in (1, 7):
+            raise HTTPException(400, "days must be 1 or 7")
+        return nas.coord.overview(days)
+
+    @app.get("/api/scheduling/running")
+    def scheduling_running(_u: str = Depends(current_user)):
+        return {"running": nas.coord.running(), "blocking": nas.coord.blocking(),
+                "pending_power": nas.coord.pending_power}
+
+    @app.put("/api/scheduling/rules")
+    def scheduling_rules(data: dict = Body(...), user: str = Depends(current_user)):
+        return nas.coord.save_rules(data, user)
+
+    @app.post("/api/scheduling/move")
+    def scheduling_move(data: dict = Body(...), user: str = Depends(current_user)):
+        nas.coord.apply_fix(data.get("ref") or {}, data.get("time"), user)
+        return nas.coord.overview(1)
 
     @app.get("/api/activity")
     def activity_log(offset: int = 0, limit: int = 10, category: str = "", level: str = "",

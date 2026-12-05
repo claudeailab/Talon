@@ -37,12 +37,11 @@ import { cx, date, setFormats } from "./lib/format";
 import { useTheme } from "./lib/hooks";
 import { Link, navigate, usePath, useSearch } from "./lib/router";
 import type { Alert, Job, OneDriveStatus, UpdateInfo } from "./lib/types";
-import { ConfirmDialog, IconButton, Menu, MenuItem, PageLoader } from "./components/ui";
-import { useAction } from "./lib/hooks";
+import { IconButton, Menu, MenuItem, PageLoader } from "./components/ui";
 import { JobDialog } from "./components/jobs";
 import { DashMenu } from "./components/dashgrid";
 import { Reconnecting, UpdateOverlay, UpdatePill } from "./components/update";
-import { RestartOverlay, restartNas } from "./components/restart";
+import { PendingPowerBar, PowerDialog, RestartOverlay } from "./components/restart";
 import Login from "./pages/Login";
 import DashboardPage from "./pages/Dashboard";
 import FilesPage from "./pages/Files";
@@ -155,10 +154,6 @@ function Shell({ me }: { me: Me }) {
   const [mobileNav, setMobileNav] = useState(false);
   const [openJob, setOpenJob] = useState<string | null>(null);
   const [power, setPower] = useState<"reboot" | "poweroff" | null>(null);
-  const doPower = useAction((action: string) => (action === "reboot" ? restartNas() : api.post("/system/power", { action })), {
-    success: (_r, a) => (a === "reboot" ? "" : "Shutting down…"),
-    onSuccess: () => setPower(null),
-  });
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api.get<Job[]>("/jobs"), refetchInterval: 3000 });
   const alerts = useQuery({
     queryKey: ["alerts"],
@@ -472,26 +467,14 @@ function Shell({ me }: { me: Me }) {
           {notifications("right")}
         </header>
         <main className="mx-auto max-w-[1400px] px-4 pt-4 pb-6 sm:px-6 lg:px-8 lg:pt-3 lg:pb-8">
+          <PendingPowerBar />
           <div key={path} className="animate-in">
             <Page key={`${settings.data?.date_format}-${settings.data?.time_format}`} />
           </div>
         </main>
       </div>
       <JobDialog jobId={openJob} onClose={() => setOpenJob(null)} />
-      <ConfirmDialog
-        open={!!power}
-        onClose={() => setPower(null)}
-        onConfirm={() => power && doPower.mutate(power)}
-        loading={doPower.isPending}
-        danger={power === "poweroff"}
-        title={power === "reboot" ? "Restart the NAS?" : "Shut down the NAS?"}
-        confirmText={power === "reboot" ? "Restart" : "Shut down"}
-        message={
-          power === "reboot"
-            ? "Shares will be unavailable for a minute or two while the system restarts."
-            : "Shares become unavailable. You will need physical access to switch it back on."
-        }
-      />
+      <PowerDialog action={power} onClose={() => setPower(null)} />
       <UpdateOverlay />
       <RestartOverlay />
     </div>

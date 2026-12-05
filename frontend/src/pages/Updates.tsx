@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { ago, clock, cx, date } from "../lib/format";
 import { useAction, useDraft } from "../lib/hooks";
 import { useSearch } from "../lib/router";
-import { restartNas } from "../components/restart";
+import { PowerDialog } from "../components/restart";
 import type { UpdateInfo } from "../lib/types";
 import { Badge, Button, Callout, ConfirmDialog, PageHeader, PageLoader, Progress, Segmented, Select, Switch, Tabs, TimeInput } from "../components/ui";
 import { Row, RowBlock, RowCard, SaveBar, Section } from "../components/rows";
@@ -414,7 +414,6 @@ function SystemTab() {
   const q = useOs();
   const check = useAction(() => api.post<OsInfo>("/os-update/check"), { invalidate: ["os-update"] });
   const install = useAction(() => api.post<OsInfo>("/os-update/install"), { invalidate: ["os-update"], onSuccess: () => setConfirm(false) });
-  const reboot = useAction(() => restartNas(), { onSuccess: () => setRestart(false) });
   const [confirm, setConfirm] = useState(false);
   const [restart, setRestart] = useState(false);
   // both lists start closed; a click on a heading opens it
@@ -545,15 +544,7 @@ function SystemTab() {
         confirmText="Install"
         message={`${sharingNote} Configuration files you changed are kept.${needsRestart ? " The NAS needs a restart afterwards." : ""}`}
       />
-      <ConfirmDialog
-        open={restart}
-        onClose={() => setRestart(false)}
-        onConfirm={() => reboot.mutate()}
-        loading={reboot.isPending}
-        title="Restart the NAS?"
-        confirmText="Restart"
-        message="Shared folders and this web interface are unavailable for a minute or two."
-      />
+      <PowerDialog action={restart ? "reboot" : null} onClose={() => setRestart(false)} />
     </RowCard>
   );
 }

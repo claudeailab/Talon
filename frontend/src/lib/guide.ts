@@ -86,6 +86,7 @@ export const GUIDE: Topic[] = [
         title: "The account menu",
         blocks: [
           { p: "Click your name at the bottom of the menu to **Log out**, **Restart** or **Shut down** the NAS. The moon and sun button switches between dark and light mode." },
+          { p: "When a backup, virus scan, script or update is running, **Restart** and **Shut down** list it and offer **When they finish** (chosen first) or **Now**. With **When they finish**, a bar at the top of every page says what the NAS waits for, with **Cancel**; the NAS restarts or shuts down by itself once those jobs are done." },
           { p: "While the NAS restarts, the screen shows the Talon logo in a ring that fills up as it shuts down, starts up and reconnects, with the time so far. It usually takes 1–3 minutes; when the NAS is back the ring turns green and the page reloads by itself." },
           { p: "On a phone, open the menu with the button at the top left or by swiping right, and close it by swiping left. It closes by itself when you open a page." },
           { tip: "Every settings card ends with **Discard** and **Save**. Both stay grey until you change something. When something required is missing or not valid, **Save** stays grey and the bar says what to fix, for example **Enter the sender address**. Dialogs work the same way: **Create** or **Save** turns on once the form is complete and, when editing, once something changed." },
@@ -679,7 +680,7 @@ export const GUIDE: Topic[] = [
               "Plug in a USB disk, or use an internal disk (SATA, eSATA or NVMe) that is not in a RAID array or used by a volume. On the [Backup](/backup) page, click **New backup**.",
               "**Disk**: choose the disk. **Ready** disks already have a filesystem and are used as they are. **Prepared when chosen** are empty disks and disks Talon cannot write to: tick **Erase … and prepare it for backups**, and Talon formats the disk (ext4, label Talon Backup) before the first backup.",
               "**What to back up**: tick a whole volume, or open it and tick folders on it. A whole volume also includes folders added to it later. The sizes and the total selected are shown.",
-              "**When**: **Whenever I plug in the disk**, **Every day** at a time you choose, or both. Turn on **Eject the disk when done** to unplug it safely afterwards, and choose how long to **Keep earlier versions**, or **Off** for a single copy kept up to date (turning it off later keeps the newest version as that copy and removes the others).",
+              "**When**: **Whenever I plug in the disk**, **Every day** at a time you choose, or both. If the NAS was off or restarting at that time, the backup runs when it is back, up to 12 hours later ([Scheduled → Rules](/scheduled?tab=rules)). Turn on **Eject the disk when done** to unplug it safely afterwards, and choose how long to **Keep earlier versions**, or **Off** for a single copy kept up to date (turning it off later keeps the newest version as that copy and removes the others).",
               "**Name**: check the summary and click **Create and back up now**.",
             ],
           },
@@ -923,7 +924,7 @@ export const GUIDE: Topic[] = [
           {
             steps: [
               "Keep **All volumes** or choose some, then click **Scan now**. The whole volume is scanned, also folders that are not shared. A progress bar shows how many files are done; **Stop** ends the scan.",
-              "Under **Scheduled scan**, choose **Daily** or **Weekly** and the time. It scans the volumes chosen above. Click **Save** in the bar below.",
+              "Under **Scheduled scan**, choose **Daily** or **Weekly** and the time. It scans the volumes chosen above; if the NAS was off at that time, it scans when it is back, up to 12 hours later. Click **Save** in the bar below.",
             ],
           },
           { p: "Scans run at low priority, so shared folders stay responsive. A scan that finds something is in the [Activity](/activity) log and you get an email (**Virus found** in [Notifications](/notifications))." },
@@ -974,7 +975,7 @@ export const GUIDE: Topic[] = [
           {
             list: [
               "**How often to check**: every hour up to every week, or **Never** to check only with **Check now**. Talon checks every 6 hours by default, the system once a day.",
-              "**Install automatically**: for Talon **Off** or **On**; for the system **Off**, **Security** or **All** (with an email when something was installed or failed, once email is set up). **Install at** sets the time for each, 03:00 by default; if the NAS is off or busy then, it installs within the next two hours. At that time Talon first asks GitHub for the newest version, whatever **How often to check** is set to; if the install cannot start, that is in [Activity](/activity) and it is tried again the next night. For the system, **Restart after updates** restarts the NAS right after them, only when one of them needs it. Under it, **Last run** says what the last night installed, that there was nothing to install, or why it failed, and **Next run** when it runs again; each run is also in [Activity](/activity). Click **Save** under each card to keep your changes.",
+              "**Install automatically**: for Talon **Off** or **On**; for the system **Off**, **Security** or **All** (with an email when something was installed or failed, once email is set up). **Install at** sets the time for each, 03:00 by default; if the NAS is off then, or a backup, virus scan or script is running, it installs once they are done, up to three hours later ([Scheduled → Rules](/scheduled?tab=rules)). At that time Talon first asks GitHub for the newest version, whatever **How often to check** is set to; if the install cannot start, that is in [Activity](/activity) and it is tried again the next night. For the system, **Restart after updates** restarts the NAS after them, only when one of them needs it, and once the backups, virus scans and scripts running then are done. Under it, **Last run** says what the last night installed, that there was nothing to install, or why it failed, and **Next run** when it runs again; each run is also in [Activity](/activity). Click **Save** under each card to keep your changes.",
             ],
           },
         ],
@@ -1096,18 +1097,51 @@ export const GUIDE: Topic[] = [
   },
   {
     id: "scheduled",
-    title: "Scheduled tasks",
+    title: "Scheduled",
     group: "System",
-    summary: "Run commands and scripts on the NAS on a schedule.",
+    summary: "See everything Talon runs by itself and what could go wrong, and run your own scripts on a schedule.",
     page: { to: "/scheduled", label: "Open Scheduled" },
     sections: [
+      {
+        id: "tonight",
+        title: "Tonight, the week and all jobs",
+        blocks: [
+          { p: "The [Scheduled](/scheduled) page shows, in one place, everything Talon runs by itself: Talon and system updates, backups, OneDrive, virus scans, your scripts and, with SD-card protection on, the logs written to disk." },
+          { img: "scheduled-tonight", alt: "Scheduled → Tonight" },
+          {
+            list: [
+              "**Tonight**: the next 24 hours, one row per kind of job. Each bar is as long as the job took last time (striped when Talon has not seen it run yet, so the length is a guess). A red line marks where Talon or the NAS restarts, and a light bar how long an update may wait for running jobs. Click a bar to open the page where it is set. **Running now** lists the jobs running at this moment.",
+              "**Week**: the next 7 days, one row per day.",
+              "**All jobs**: every job with its schedule, its next run and how long it takes; **Change** opens the page where it is set.",
+              "**My scripts**: your own scheduled scripts (see below).",
+            ],
+          },
+          { p: "At the top, Tonight says what could go wrong, for example a restart while a backup is still running, or two updates installing at the same time, each with a button such as **Move System updates to 05:00** that changes the time on its own page. Jobs that the rules make wait for each other are under **Show … jobs that will wait for another**: nothing goes wrong there." },
+        ],
+      },
+      {
+        id: "rules",
+        title: "Rules: when jobs meet",
+        blocks: [
+          { p: "Under **Rules**, the same rules apply to every job:" },
+          {
+            list: [
+              "**Restarts and updates wait for running jobs** (on): Talon and system updates start only when no backup, virus scan or script is running, so a restart never stops one. They wait up to 3 hours, then try the next night. OneDrive is not waited for: it carries on by itself after a restart.",
+              "**One installer at a time** (on): a Talon update and system updates never install at the same time.",
+              "**Catch up after the NAS was off** (on): a daily backup or virus scan missed because the NAS was off or restarting runs when it is back, up to 12 hours later.",
+              "**Keep heavy jobs apart** (off): backups, full OneDrive checks and virus scans wait for each other instead of reading the disks at the same time.",
+              "**Email about problems** (on): in the evening, an email when something in the night's plan could go wrong, with the suggested time. It uses the [Notifications](/notifications) recipients and can be turned off there too (**Scheduled jobs that could go wrong tonight**).",
+            ],
+          },
+        ],
+      },
       {
         id: "create",
         title: "Create a task",
         blocks: [
           {
             steps: [
-              "On the [Scheduled](/scheduled) page, click **New task**.",
+              "On the [Scheduled](/scheduled) page, open **My scripts** and click **New task**.",
               "Enter a **Task name** and choose **Run as**: **root** (full access to the system) or a NAS user (only that user's access).",
               "Under **What to run**, type one or more commands, one per line. They run with bash. Volumes are at /srv/nas/<volume>.",
               "Click **Test run** to try it. The output and the result appear below the commands; a test run stops after 1 minute.",
@@ -1143,7 +1177,7 @@ export const GUIDE: Topic[] = [
       },
       {
         id: "manage",
-        title: "Run, pause and check tasks",
+        title: "Run, pause and check scripts",
         blocks: [
           { img: "scheduled", alt: "Scheduled page" },
           { p: "Each task shows who it runs as, its schedule, its last run and its status: **Succeeded**, **Running**, **Failed** with the exit code, **Stopped** or **Paused**. **Run now** starts it at once and **Stop** ends a running task." },

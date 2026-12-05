@@ -21,6 +21,7 @@ from .history import History, Trend
 from .osupdate import OsUpdate
 from .ramlog import RamLog
 from .backup import Backup
+from .coordinate import Coordinator
 from .notify import Notifier
 from .scheduler import Scheduler
 from .state import State
@@ -84,6 +85,9 @@ class Nas:
         self._vol_checked = 0.0
         self.antivirus = Antivirus(self, bool(getattr(platform, "demo", False)))
         self.backup = Backup(self, bool(getattr(platform, "demo", False)))
+        # what runs by itself, in one place, and how jobs give way to each other (Scheduled)
+        self.coord = Coordinator(self)
+        self.osupdate.coord = self.coord
         self.history: collections.deque = collections.deque(maxlen=90)   # live 2-second samples
         # the Dashboard cards' charts: 30 minutes, already filled from the saved history
         self.trend = Trend()
@@ -128,6 +132,8 @@ class Nas:
         threading.Thread(target=self.backup.background_loop, args=(self._stop,), daemon=True, name="backup").start()
         threading.Thread(target=self.antivirus.background_loop, args=(self._stop,), daemon=True, name="antivirus").start()
         threading.Thread(target=self.osupdate.background_loop, args=(self._stop,), daemon=True, name="os-update-check").start()
+        threading.Thread(target=self.coord.background_loop, args=(self._stop, self.p.power), daemon=True,
+                         name="coordinate").start()
 
     def stop(self) -> None:
         self._stop.set()
@@ -1188,6 +1194,7 @@ class Nas:
             changes.append("hostname")
         if "timezone" in data and data["timezone"] != self.p.timezone():
             self.p.set_timezone(data["timezone"])
+            time.tzset()                      # every schedule follows the new zone at once
             changes.append("time zone")
         smb_keys = {}
         if "workgroup" in data:

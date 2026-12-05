@@ -6,7 +6,9 @@ import { FormHint } from "../components/rows";
 import { ago, bytes, cx, dateTime, sameValue } from "../lib/format";
 import { useAction, useFollow } from "../lib/hooks";
 import type { ScheduledTask, TaskRun, TaskSchedule } from "../lib/types";
-import { Badge, Button, Card, ConfirmDialog, Empty, Field, IconButton, Input, Menu, MenuItem, Modal, PageHeader, PageLoader, Progress, Select, TimeInput } from "../components/ui";
+import { Badge, Button, Card, ConfirmDialog, Empty, Field, IconButton, Input, Menu, MenuItem, Modal, PageHeader, PageLoader, Progress, Select, Tabs, TimeInput } from "../components/ui";
+import { AllJobsTab, RulesTab, TonightTab, WeekTab, took } from "../components/schedule";
+import { useSearch } from "../lib/router";
 import { ToggleBox } from "./OneDrive";
 
 type Data = { tasks: ScheduledTask[]; run_as: string[] };
@@ -38,22 +40,59 @@ const TIMEOUTS = [
   { value: 0, label: "No limit" },
 ];
 
-/** "41 s", "4 min", "2 h 5 min" */
-function took(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
-  if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.round(s / 60)} min`;
-  const h = Math.floor(s / 3600);
-  const m = Math.round((s % 3600) / 60);
-  return m ? `${h} h ${m} min` : `${h} h`;
-}
-
 function firstLine(script: string): string {
   const lines = script.split("\n").filter((l) => l.trim());
   return lines.length > 1 ? `Script · ${lines.length} lines` : (lines[0] ?? "");
 }
 
+type TabId = "tonight" | "week" | "jobs" | "scripts" | "rules";
+const TABS: { value: TabId; label: string }[] = [
+  { value: "tonight", label: "Tonight" },
+  { value: "week", label: "Week" },
+  { value: "jobs", label: "All jobs" },
+  { value: "scripts", label: "My scripts" },
+  { value: "rules", label: "Rules" },
+];
+
 export default function ScheduledPage() {
+  const tabOf = (search: string): TabId => {
+    const t = new URLSearchParams(search).get("tab");
+    return TABS.some((x) => x.value === t) ? (t as TabId) : "tonight";
+  };
+  const [tab, setTab] = useState<TabId>(() => tabOf(location.search));
+  const search = useSearch();
+  useEffect(() => setTab(tabOf(search)), [search]);
+  const change = (t: TabId) => {
+    setTab(t);
+    history.replaceState(null, "", t === "tonight" ? location.pathname : `${location.pathname}?tab=${t}`);
+  };
+  const [newTask, setNewTask] = useState(0);
+  return (
+    <>
+      <PageHeader
+        title="Scheduled"
+        description="Everything Talon runs by itself, in one place"
+        actions={
+          tab === "scripts" && (
+            <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setNewTask((n) => n + 1)}>
+              New task
+            </Button>
+          )
+        }
+      />
+      <div className="mb-5">
+        <Tabs value={tab} onChange={change} tabs={TABS} />
+      </div>
+      {tab === "tonight" && <TonightTab />}
+      {tab === "week" && <WeekTab />}
+      {tab === "jobs" && <AllJobsTab />}
+      {tab === "scripts" && <ScriptsTab newTask={newTask} />}
+      {tab === "rules" && <RulesTab />}
+    </>
+  );
+}
+
+function ScriptsTab({ newTask }: { newTask: number }) {
   const q = useQuery({
     queryKey: ["scheduled"],
     queryFn: () => api.get<Data>("/scheduled"),
@@ -63,18 +102,21 @@ export default function ScheduledPage() {
   const [copyOf, setCopyOf] = useState<ScheduledTask | null>(null);
   const [outputOf, setOutputOf] = useState<ScheduledTask | null>(null);
   const [del, setDel] = useState<ScheduledTask | null>(null);
-  const run = useAction((id: string) => api.post(`/scheduled/${id}/run`), { success: "Task started", invalidate: ["scheduled"] });
-  const stop = useAction((id: string) => api.post(`/scheduled/${id}/stop`), { success: "Task stopped", invalidate: ["scheduled"] });
+  const run = useAction((id: string) => api.post(`/scheduled/${id}/run`), { success: "Task started", invalidate: ["scheduled", "scheduling"] });
+  const stop = useAction((id: string) => api.post(`/scheduled/${id}/stop`), { success: "Task stopped", invalidate: ["scheduled", "scheduling"] });
   const pause = useAction((v: { id: string; on: boolean }) => api.post(`/scheduled/${v.id}/${v.on ? "resume" : "pause"}`), {
     success: (_r, v) => (v.on ? "Task resumed" : "Task paused"),
-    invalidate: ["scheduled"],
+    invalidate: ["scheduled", "scheduling"],
   });
   const remove = useAction((id: string) => api.del(`/scheduled/${id}`), {
     success: "Task deleted",
-    invalidate: ["scheduled"],
+    invalidate: ["scheduled", "scheduling"],
     onSuccess: () => setDel(null),
   });
 
+  useEffect(() => {
+    if (newTask) setEdit("new");
+  }, [newTask]);
   if (!q.data) return <PageLoader />;
   const { tasks, run_as } = q.data;
   const newButton = (
@@ -85,7 +127,6 @@ export default function ScheduledPage() {
 
   return (
     <>
-      <PageHeader title="Scheduled" description="Run scripts on a schedule" actions={tasks.length > 0 && newButton} />
       {tasks.length === 0 ? (
         <Card>
           <Empty icon={<Clock className="size-6" />} title="No scheduled tasks" text="Run a command or script on a schedule, or when the NAS starts." action={newButton} />
@@ -274,7 +315,7 @@ function TaskDialog({ task, copy, runAs, onClose }: { task: ScheduledTask | null
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
   const save = useAction(() => (task ? api.put(`/scheduled/${task.id}`, toBody(f)) : api.post("/scheduled", toBody(f))), {
     success: task ? "Task saved" : "Task created",
-    invalidate: ["scheduled"],
+    invalidate: ["scheduled", "scheduling"],
     onSuccess: onClose,
   });
   const testRun = useAction(() => api.post<{ exit_code: number; output: string; seconds: number }>("/scheduled/test", toBody(f)), {

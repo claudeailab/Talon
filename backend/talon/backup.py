@@ -413,6 +413,8 @@ class Backup:
         old = self._get(tid)
         new = {**old, **self._clean(data, old)}
         new.pop("shares", None)
+        if (new.get("time"), new.get("when")) != (old.get("time"), old.get("when")):
+            new["sched_at"] = time.time()     # a new time counts from now: it does not start at once as missed
         self.state.update(lambda d: d["usb_backup"].__setitem__(tid, new))
         self.state.log_activity(actor, f"Updated backup {new['name']}", "info", "backup")
         return new
@@ -757,9 +759,33 @@ class Backup:
         self.state.update(lambda d: d["usb_backup"][tid].__setitem__("demo_snapshots", snaps))
 
     # ------------------------------------------------------------ plug and schedule
+    def daily_due(self, t: dict, now: Optional[float] = None) -> bool:
+        """The daily backup is due: its time has come since it last ran, also when the NAS was off
+        or restarting then (for some hours, Scheduled → Rules), and no other heavy job or
+        update keeps it waiting."""
+        from .coordinate import last_occurrence
+        now = now or time.time()
+        coord = getattr(self.nas, "coord", None)
+        occ = last_occurrence(t["time"], now)
+        hours = coord.catch_up_hours(occ) if coord else 0.1
+        done = max(t.get("sched_at") or 0, (t.get("last") or {}).get("at") or 0)
+        if not done:                          # first seen (or from before 1.0.254): from now on
+            self._mark_daily(t["id"], now)
+            return False
+        if occ <= done or now - occ > hours * 3600:
+            return False
+        return coord.may_start_heavy("backup") if coord else True
+
+    def _mark_daily(self, tid: str, at: Optional[float] = None) -> None:
+        at = at or time.time()
+
+        def upd(d):
+            if tid in (d.get("usb_backup") or {}):
+                d["usb_backup"][tid]["sched_at"] = at
+        self.state.update(upd)
+
     def background_loop(self, stop: threading.Event) -> None:
         stop.wait(20)
-        last_daily: Dict[str, str] = {}
         while not stop.is_set():
             try:
                 tasks = self._tasks()
@@ -768,16 +794,14 @@ class Backup:
                     # disks already connected when Talon starts do not count as plugged in
                     plugged = present - (self._seen if self._seen is not None else present)
                     self._seen = present
-                    now = time.localtime()
                     for t in tasks.values():
                         if t["disk_uuid"] not in present or self.progress.get(t["id"], {}).get("state") == "running":
                             continue
                         last_at = (t.get("last") or {}).get("at") or 0
                         if t["when"] in ("plug", "both") and t["disk_uuid"] in plugged and time.time() - last_at > 600:
                             self.run_now(t["id"], "talon")
-                        elif t["when"] in ("daily", "both") and time.strftime("%H:%M", now) == t["time"] \
-                                and last_daily.get(t["id"]) != time.strftime("%Y-%m-%d", now):
-                            last_daily[t["id"]] = time.strftime("%Y-%m-%d", now)
+                        elif t["when"] in ("daily", "both") and self.daily_due(t):
+                            self._mark_daily(t["id"])
                             self.run_now(t["id"], "talon")
             except Exception:   # noqa: BLE001
                 pass

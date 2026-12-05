@@ -101,11 +101,13 @@ Type=oneshot
 ExecStart={SCRIPT} write
 """
 
-SYNC_TIMER_TEXT = """[Unit]
+SYNC_TIME = "03:30"     # when the logs in memory are copied to the disk (Scheduled shows it)
+
+SYNC_TIMER_TEXT = f"""[Unit]
 Description=Talon: copy the logs in memory to the disk every day
 
 [Timer]
-OnCalendar=*-*-* 03:30:00
+OnCalendar=*-*-* {SYNC_TIME}:00
 RandomizedDelaySec=15min
 Persistent=true
 

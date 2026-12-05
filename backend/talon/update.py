@@ -196,6 +196,7 @@ class Updater:
         self.state = state
         self.current = __version__
         self._lock = threading.Lock()
+        self.coord = None                  # the rules for scheduled jobs (coordinate.py), set by the app
         self._changelog: dict = {}
         self._changelog_busy = False
         # kept on disk, so the Changelog tab is there at once, also after Talon restarted
@@ -332,11 +333,13 @@ class Updater:
         that came out since the last check is installed too; a try that could not start is
         reported and tried again the next night. Returns what it did (for tests)."""
         now = time.time() if now is None else now
-        if not self.auto_install() or not daily_window(self.auto_time(), now, self._auto_tried_at())[0]:
+        hours = self.coord.window_hours() if self.coord else 2.0     # longer while it waits for running jobs
+        if not self.auto_install() or not daily_window(self.auto_time(), now, self._auto_tried_at(), hours)[0]:
             return None
         if self.running():
             return None
-        if self.cfg.update_check:
+        checked = (self.state.get("update_check") or {}).get("checked_at") or 0
+        if self.cfg.update_check and now - checked > 1800:   # not every 5 minutes while it waits
             try:
                 self.check(force=True)
             except Exception:   # noqa: BLE001 - the last good answer is kept
@@ -344,6 +347,9 @@ class Updater:
         info = self.info()
         if not info["available"]:
             return None                       # nothing new: looked again in the next 5 minutes
+        # Talon restarts after installing: it waits for backups, scans, scripts and system updates
+        if self.coord and not self.coord.may_start("talon_update")[0]:
+            return "waiting"
         self.state.update(lambda d: d.__setitem__("update_auto_tried", {"version": info["latest"], "at": now}))
         try:
             self.start("system")
@@ -399,6 +405,9 @@ class Updater:
         with self._lock:
             if self.running():
                 raise UserError("An update is already in progress")
+            if user != "system" and self.coord and self.coord.rules()["one_installer"] and \
+                    (self.coord.nas.osupdate.progress or {}).get("state") == "running":
+                raise UserError("System updates are being installed. Update Talon when they are done.")
             info = self.info()
             if not info["available"]:
                 raise UserError("No update available")

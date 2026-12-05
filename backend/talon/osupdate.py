@@ -67,6 +67,7 @@ class OsUpdate:
         self._lock = threading.Lock()
         self.progress: dict = {"state": "idle"}
         self.checking: dict = {"state": "idle"}       # Check now: downloading the package lists
+        self.coord = None                             # the rules for scheduled jobs (coordinate.py)
 
     # ------------------------------------------------------------ status
     def _saved(self) -> dict:
@@ -167,6 +168,9 @@ class OsUpdate:
         with self._lock:
             if self.progress.get("state") == "running":
                 raise UserError("Updates are already being installed")
+            if not auto and self.coord and self.coord.rules()["one_installer"] and self.coord.updater \
+                    and self.coord.updater.running():
+                raise UserError("Talon is being updated. Install the system updates when it is done.")
             total = len(only) if only is not None else len(self._saved().get("packages") or [])
             if not total:
                 raise UserError("There are no updates to install")
@@ -218,7 +222,8 @@ class OsUpdate:
             p.update(state="error", error=str(e), finished=time.time())
             self.state.log_activity(actor, f"Installing operating system updates failed: {e}", "error", "updates")
         finally:
-            run_info = {"at": time.time(), "ok": p["state"] == "success", "count": total, "error": p.get("error")}
+            run_info = {"at": time.time(), "ok": p["state"] == "success", "count": total, "error": p.get("error"),
+                        "duration": round(time.time() - p.get("started", time.time()))}
             self.state.update(lambda d: d.__setitem__("os_updates", {**(d.get("os_updates") or {}), "last_install": run_info,
                                                                      **({"last_auto": {**run_info, "mode": self.auto_settings()["mode"],
                                                                                        "result": "installed" if run_info["ok"] else "failed"}} if auto else {})}))
@@ -285,7 +290,8 @@ class OsUpdate:
     # ------------------------------------------------------------ the nightly run
     def _auto_window(self) -> tuple:
         """(due now, next start) of the nightly run at the chosen time."""
-        return daily_window(self.auto_settings()["time"], time.time(), self._saved().get("auto_ran_at", 0.0))
+        hours = self.coord.window_hours() if self.coord else 2.0      # longer while it waits for running jobs
+        return daily_window(self.auto_settings()["time"], time.time(), self._saved().get("auto_ran_at", 0.0), hours)
 
     def next_auto(self) -> Optional[float]:
         """When the next automatic install starts, or None when it is off."""
@@ -302,6 +308,9 @@ class OsUpdate:
         outcome is kept (Updates → Settings) and logged, including when there was nothing to do."""
         mode = self.auto_settings()["mode"]
         if mode == "off":
+            return
+        # waits for backups, scans, scripts and a Talon update (tried again in 5 minutes)
+        if self.coord and not self.coord.may_start("os_update", restarts=self.auto_settings()["restart"])[0]:
             return
         ran = time.time()
         self.state.update(lambda d: d.__setitem__("os_updates", {**(d.get("os_updates") or {}), "auto_ran_at": ran}))
@@ -336,8 +345,33 @@ class OsUpdate:
         if not ok and self.notifier:
             self.notifier.send("os_updates", "Automatic updates failed", f"Installing {count} update(s) failed: {error}\nSee Talon under Updates → System.")
         if ok and a["restart"] and self.restart_needed() and not self.demo:
-            run(["shutdown", "-r", "+1", "Talon: restart to finish the updates"], check=False)
-            self.state.log_activity("system", "Restarting in a minute to finish the updates", "info", "updates")
+            if self.coord and self.coord.rules()["wait"] and self.coord.blocking(exclude="os_update"):
+                # restarts once the backups, scans and scripts running now are done
+                self.state.update(lambda d: d.__setitem__("os_updates", {**(d.get("os_updates") or {}), "restart_waiting": time.time()}))
+                self.state.log_activity("system", "The restart to finish the updates waits for: " +
+                                        ", ".join(j["name"] for j in self.coord.blocking(exclude="os_update")), "info", "updates")
+                return
+            self._restart()
+
+    def _restart(self) -> None:
+        run(["shutdown", "-r", "+1", "Talon: restart to finish the updates"], check=False)
+        self.state.log_activity("system", "Restarting in a minute to finish the updates", "info", "updates")
+
+    def restart_if_waiting(self, coord) -> bool:
+        """The restart after the night's updates that waited for running jobs: when they are done,
+        within WAIT_HOURS of the request, else in the next night's window."""
+        since = self._saved().get("restart_waiting")
+        if not since or coord.blocking(exclude="os_update"):
+            return False
+        from .coordinate import WAIT_HOURS
+        now = time.time()
+        if now - since > WAIT_HOURS * 3600 and not daily_window(self.auto_settings()["time"], now, 0.0, WAIT_HOURS)[0]:
+            return False
+        self.state.update(lambda d: d.__setitem__("os_updates", {k: v for k, v in (d.get("os_updates") or {}).items()
+                                                                  if k != "restart_waiting"}))
+        if not self.demo:
+            self._restart()
+        return True
 
     def report_automatic(self) -> None:
         """Log (and email) what unattended-upgrades installed since the last look."""
