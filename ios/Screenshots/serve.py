@@ -3,7 +3,7 @@
     TALON_STATE=<dir>/state.json PYTHONPATH=backend python serve.py <port> <dir>
 
 Like `python -m talon --demo`, but with its own certificate (as a real NAS has; demo mode
-serves plain HTTP only) for nas.example.com and 192.168.1.50, written to <dir>.
+serves plain HTTP only) for 203.0.113.10 and 192.168.1.50, written to <dir>.
 """
 import datetime
 import ipaddress
@@ -23,12 +23,12 @@ from talon.platform import get_platform
 
 def certificate(folder: str) -> tuple:
     key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "nas.example.com")])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Talon")])
     now = datetime.datetime.now(datetime.timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
             .serial_number(x509.random_serial_number())
             .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=30))
-            .add_extension(x509.SubjectAlternativeName([x509.DNSName("nas.example.com"),
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("203.0.113.10")),
                                                         x509.IPAddress(ipaddress.ip_address("192.168.1.50"))]), False)
             .sign(key, hashes.SHA256()))
     c, k = os.path.join(folder, "cert.pem"), os.path.join(folder, "key.pem")

@@ -320,10 +320,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements.txt }
-      - name: Demo Talon at https://nas.example.com and https://192.168.1.50, with photos
+      # The away address is an IP address too: for a domain name, iOS's App Transport Security does
+      # not let the app accept the NAS's own certificate. 203.0.113.0/24 is for documentation only.
+      - name: Demo Talon at https://203.0.113.10 (away) and https://192.168.1.50 (home), with photos
         run: |
           pip install -q -r backend/requirements.txt cryptography httpx
-          echo "127.0.0.1 nas.example.com" | sudo tee -a /etc/hosts
+          sudo ifconfig lo0 alias 203.0.113.10 netmask 255.255.255.255
           sudo ifconfig lo0 alias 192.168.1.50 netmask 255.255.255.255
           mkdir -p "$RUNNER_TEMP/talon"
           cd backend
@@ -332,7 +334,7 @@ jobs:
           python ../ios/Screenshots/seed.py https://127.0.0.1 "$RUNNER_TEMP/pics" "$RUNNER_TEMP/shot.env"
           cat "$RUNNER_TEMP/shot.env"
           # both addresses answer, as the app will reach them
-          for u in https://nas.example.com https://192.168.1.50; do
+          for u in https://203.0.113.10 https://192.168.1.50; do
             curl -sk -X OPTIONS -D - -o /dev/null "$u/dav/" | grep -i '^x-talon-id' || { echo "::error::$u does not answer"; exit 1; }
           done
       - name: Build the app (screenshots build) and its screenshot test
@@ -357,9 +359,8 @@ jobs:
             --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
           xcrun simctl addmedia "$UDID" "$RUNNER_TEMP"/pics/*.jpg
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Talon.app
-          xcrun simctl privacy "$UDID" grant photos io.github.claudeailab.talon
           set -a; . "$RUNNER_TEMP/shot.env"; set +a
-          export TEST_RUNNER_TALON_SHOT_SERVER=https://nas.example.com TEST_RUNNER_TALON_SHOT_SECOND=https://192.168.1.50 \
+          export TEST_RUNNER_TALON_SHOT_SERVER=https://203.0.113.10 TEST_RUNNER_TALON_SHOT_SECOND=https://192.168.1.50 \
             TEST_RUNNER_TALON_SHOT_USER=alice TEST_RUNNER_TALON_SHOT_PASSWORD=talon \
             TEST_RUNNER_TALON_SHOT_PIN="$TALON_SHOT_PIN" TEST_RUNNER_TALON_SHOT_ID="$TALON_SHOT_ID"
           set -o pipefail

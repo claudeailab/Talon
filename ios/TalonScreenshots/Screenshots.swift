@@ -16,6 +16,14 @@ final class Screenshots: XCTestCase {
                     "TALON_SHOT_PIN", "TALON_SHOT_ID"] {
             app.launchEnvironment[key] = env[key]
         }
+        // iOS questions that block a tap (photos, notifications): allowed
+        addUIInterruptionMonitor(withDescription: "Allow") { alert in
+            for label in ["Allow Full Access", "Allow"] where alert.buttons[label].exists {
+                alert.buttons[label].tap()
+                return true
+            }
+            return false
+        }
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Files"].waitForExistence(timeout: 30), "not signed in")
     }
@@ -59,7 +67,9 @@ final class Screenshots: XCTestCase {
 
     func test5Backup() {
         app.tabBars.buttons["Photos"].tap()
-        allowAlerts()
+        // the Photos tab asks for the photo library first: wait for the question and allow it
+        allow("Allow Full Access", within: 20)
+        XCTAssertTrue(gone(app.staticTexts["No access to your photos"], within: 10), "no access to the photos")
         let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Folder'")).firstMatch
         XCTAssertTrue(folder.waitForExistence(timeout: 10), "no Folder row")
         folder.tap()
@@ -72,12 +82,11 @@ final class Screenshots: XCTestCase {
         let start = app.buttons["Back up now"]
         XCTAssertTrue(start.waitForExistence(timeout: 10), "no Back up now")
         start.tap()
-        allowAlerts()
         XCTAssertTrue(app.staticTexts["All photos are backed up"].waitForExistence(timeout: 240), "backup not done")
         let automatic = app.switches["Backup Automatically"]
         if automatic.exists, automatic.value as? String == "0" {
             automatic.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()   // the switch itself
-            allowAlerts()
+            allow("Allow", within: 10)                  // notifications
         }
         sleep(2)
         shot("5-backup")
@@ -124,12 +133,18 @@ final class Screenshots: XCTestCase {
         e.tap()
     }
 
-    /// iOS questions (photos, notifications): allowed
-    private func allowAlerts() {
-        for label in ["Allow Full Access", "Allow Access to All Photos", "Allow"] {
-            let b = springboard.buttons[label]
-            if b.waitForExistence(timeout: 2) { b.tap() }
+    /// waits for an iOS question (shown by SpringBoard) and taps its button
+    private func allow(_ label: String, within seconds: TimeInterval) {
+        let b = springboard.buttons[label].firstMatch
+        if b.waitForExistence(timeout: seconds) {
+            b.tap()
+            XCTAssertTrue(gone(b, within: 5), "\(label) still shown")
         }
+    }
+
+    private func gone(_ e: XCUIElement, within seconds: TimeInterval) -> Bool {
+        let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: e)
+        return XCTWaiter().wait(for: [wait], timeout: seconds) == .completed
     }
 
     private func shot(_ name: String) {
