@@ -324,7 +324,17 @@ final class PhotoBackup: ObservableObject {
         bg.begin("Photo backup hand-off") { work.cancel() }
     }
 
-    private func run(_ client: DavClient, retrySkipped: Bool, byUser: Bool) async {
+    /// The connection over the NAS's other address, when this one stopped answering because the
+    /// phone left the home network (or came back to it); nil when there is no better one.
+    private func otherAddress(_ client: DavClient, after error: Error) async -> DavClient? {
+        guard DavError.isUnreachable(error), client.account.second != nil, let pw = Keychain.get("password") else { return nil }
+        let best = await SavedAccount.bestAddress(client.account, access: client.access)
+        guard !Account.same(best, client.base) else { return nil }
+        return DavClient(account: client.account, password: pw, access: client.access, base: best)
+    }
+
+    private func run(_ startClient: DavClient, retrySkipped: Bool, byUser: Bool) async {
+        var client = startClient
         state = .preparing
         done = 0
         current = ""
@@ -336,9 +346,12 @@ final class PhotoBackup: ObservableObject {
         load(client.account)
         // the folder is there, and the NAS's date format is known
         do { _ = try await client.list(folder) } catch {
-            report(error)
-            state = .failed(error.localizedDescription)
-            return
+            guard let other = await otherAddress(client, after: error), (try? await other.list(folder)) != nil else {
+                report(error)
+                state = .failed(error.localizedDescription)
+                return
+            }
+            client = other
         }
         setProblem(nil)
         let format = client.dateFormat
@@ -366,6 +379,9 @@ final class PhotoBackup: ObservableObject {
             for asset in list {
                 try Task.checkCancellation()
                 var sending: Job?
+                var switched = false
+                let reservedBefore = reserved
+                attempt: while true {
                 do {
                     let jobs = try await prepare(asset, client, format, &made, keep: false)
                     defer { for j in jobs { try? FileManager.default.removeItem(at: j.file.deletingLastPathComponent()) } }
@@ -375,11 +391,21 @@ final class PhotoBackup: ObservableObject {
                         uploaded.insert(job.key)
                     }
                     if !needsWork(asset) { unskip(asset.localIdentifier) }
+                    break attempt
                 } catch {
+                    // the address stopped answering (the phone left home): on over the other one
+                    if !switched, let other = await otherAddress(client, after: error) {
+                        client = other
+                        switched = true
+                        reserved = reservedBefore         // the same names again, now over the other address
+                        continue attempt
+                    }
                     guard let why = skipReason(error) else { throw error }
                     skip(Skip(id: asset.localIdentifier, name: sending?.name ?? Self.original(asset)?.originalFilename ?? "Photo",
                               size: sending?.size ?? 0, reason: why.1 ? Self.tooLargeText(account, client.base) : why.0,
                               tooLarge: why.1, at: why.1 ? Self.addressKey(client.base) : nil))
+                    break attempt
+                }
                 }
                 done += 1
                 if #available(iOS 26.0, *) { (continued as? ContinuedBackup)?.update(done: done, total: total) }

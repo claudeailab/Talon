@@ -57,6 +57,12 @@ enum DavError: LocalizedError {
         case let .unreachable(text): return text
         }
     }
+
+    /// the address in use did not answer (the phone left or joined the home network, or the NAS is off)
+    static func isUnreachable(_ error: Error) -> Bool {
+        if case .unreachable? = error as? DavError { return true }
+        return false
+    }
 }
 
 /// Talks WebDAV to Talon (https://<nas>/dav/). Signs in with the Talon user name and
@@ -71,6 +77,8 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
     var onSignInNeeded: (() -> Void)?
     /// called when the NAS refuses the password (it was changed on the NAS)
     var onUnauthorized: (() -> Void)?
+    /// called when the address in use does not answer: the app then tries the other address
+    var onUnreachable: (() -> Void)?
     private let auth: String
     private var session: URLSession!
     private let lock = NSLock()
@@ -137,6 +145,7 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         if let u = error as? URLError {
             switch u.code {
             case .cannotFindHost, .cannotConnectToHost, .timedOut, .notConnectedToInternet, .networkConnectionLost:
+                onUnreachable?()
                 return DavError.unreachable("Talon can't be reached at \(base.host ?? account.host). Check the address and that you are on the right network.")
             default:
                 return DavError.unreachable(u.localizedDescription)

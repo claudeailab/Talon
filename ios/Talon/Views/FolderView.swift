@@ -11,7 +11,10 @@ struct FolderView: View {
     /// the first screen of the Files tab (also when it opened the only volume or shared folder)
     var isRoot = false
     @Environment(\.dav) private var dav
+    @EnvironmentObject private var session: Session
     @State private var items: [DavItem]?
+    /// the connection the items were loaded over: a new one (other address) loads them again
+    @State private var loadedWith: ObjectIdentifier?
     @State private var error: String?
     @State private var preview: URL?
     @State private var opening: String?
@@ -101,7 +104,10 @@ struct FolderView: View {
         .textInputAutocapitalization(.never)
         .task(id: query) { await search() }
         .refreshable { await load() }
-        .task { if items == nil { await load() } }
+        .task(id: dav.map { ObjectIdentifier($0) }) {
+            let now = dav.map { ObjectIdentifier($0) }
+            if items == nil || loadedWith != now { await load() }
+        }
         .toolbar { toolbarItems }
     }
 
@@ -566,7 +572,12 @@ struct FolderView: View {
         do {
             items = try await dav.list(path)
             error = nil
+            loadedWith = ObjectIdentifier(dav)
         } catch {
+            // the address in use did not answer: Talon switches to the NAS's other address and
+            // this folder loads again over it (the task above); an error only when neither answers
+            if Task.isCancelled { return }      // a newer load runs (the connection changed)
+            if DavError.isUnreachable(error), await session.settleRoute() { return }
             if items == nil { self.error = error.localizedDescription }
         }
     }

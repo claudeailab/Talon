@@ -65,9 +65,11 @@ struct RootView: View {
                 if p == .active {
                     Notifier.resetSummary()
                     FilesDomain.refresh()
-                    session.checkRoute()
-                    // new photos when the app opens
-                    if backup.automatic, !backup.folder.isEmpty { backup.start(client) }
+                    // new photos when the app opens, over the address that answers now (home or away)
+                    Task {
+                        _ = await session.settleRoute()
+                        if backup.automatic, !backup.folder.isEmpty, let c = session.client { backup.start(c) }
+                    }
                 }
                 if p == .background {
                     // a backup in progress goes on in the background, handed to iOS

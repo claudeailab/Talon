@@ -256,6 +256,10 @@ final class Session: ObservableObject {
         c.onUnauthorized = { [weak self] in
             Task { @MainActor in self?.askPassword() }
         }
+        // the address in use stopped answering (the phone left home, or came back): try the other one
+        c.onUnreachable = { [weak self] in
+            Task { @MainActor in self?.checkRoute() }
+        }
         route = base
         UserDefaults.standard.set(base.absoluteString, forKey: "route.last")
         return c
@@ -344,6 +348,16 @@ final class Session: ObservableObject {
                   let pw = Keychain.get("password") else { return }
             client = makeClient(a, pw, best)
         }
+    }
+
+    /// Checks now which address answers and switches to it. Returns true when the connection
+    /// changed, so whatever failed on the old address loads again over the new one.
+    func settleRoute() async -> Bool {
+        guard account?.second != nil else { return false }
+        let before = client
+        checkRoute()
+        await routeCheck?.value
+        return client !== before
     }
 
     private func watchNetwork() {

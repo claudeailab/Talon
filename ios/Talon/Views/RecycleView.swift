@@ -4,6 +4,7 @@ import SwiftUI
 /// shared folder's recycle bin. Restore puts it back where it was; Delete removes it for good.
 struct RecycleView: View {
     @Environment(\.dav) private var dav
+    @EnvironmentObject private var session: Session
     @State private var bin: DavClient.RecycleBin?
     @State private var error: String?
     @State private var editMode: EditMode = .inactive
@@ -63,7 +64,7 @@ struct RecycleView: View {
             }
         }
         .refreshable { await load() }
-        .task { if bin == nil { await load() } }
+        .task(id: dav.map { ObjectIdentifier($0) }) { await load() }
         .overlay { if working { ProgressView().padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
         .confirmationDialog(picked?.name ?? "", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }), titleVisibility: .visible) {
             if let p = picked {
@@ -164,6 +165,8 @@ struct RecycleView: View {
             bin = try await dav.recycleBin()
             error = nil
         } catch {
+            if Task.isCancelled { return }      // a newer load runs (the connection changed)
+            if DavError.isUnreachable(error), await session.settleRoute() { return }   // loads again over the other address
             if bin == nil { self.error = error.localizedDescription }
         }
     }
