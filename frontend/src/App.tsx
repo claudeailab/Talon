@@ -29,6 +29,7 @@ import {
   X,
   AlertTriangle,
   Download,
+  Copy,
 } from "lucide-react";
 import { api, setUnauthorizedHandler } from "./lib/api";
 import type { Settings } from "./lib/types";
@@ -60,6 +61,7 @@ import DocumentationPage from "./pages/Documentation";
 import ScheduledPage from "./pages/Scheduled";
 import AntivirusPage from "./pages/Antivirus";
 import BackupPage from "./pages/Backup";
+import DuplicatesPage from "./pages/Duplicates";
 
 type Me = { user: string; version: string; demo: boolean };
 
@@ -78,6 +80,7 @@ const NAV: { section: string; items: { to: string; label: string; icon: Componen
     items: [
       { to: "/backup", label: "Backup", icon: DatabaseBackup, page: BackupPage },
       { to: "/browser", label: "Browser", icon: FolderTree, page: FilesPage },
+      { to: "/duplicates", label: "Duplicates", icon: Copy, page: DuplicatesPage },
       { to: "/onedrive", label: "OneDrive", icon: Cloud, page: OneDrivePage },
     ],
   },

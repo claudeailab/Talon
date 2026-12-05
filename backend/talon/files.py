@@ -190,6 +190,11 @@ class FileBrowser:
                 "tank/Documents/Invoices/Invoice 2026-01.pdf": 180_000,
                 "tank/Documents/Lease agreement.pdf": 640_000,
                 "tank/Office/Projects/Plan.docx": 52_000,
+                # copies for Duplicates (sparse files of the same size have the same contents)
+                "tank/Documents/Downloads/Lease agreement (1).pdf": 640_000,
+                "tank/Office/Contracts/Lease agreement.pdf": 640_000,
+                "tank/Media/Photos/Phone backup/Beach sunset.jpg": 4_200_000,
+                "tank/Office/Projects/Copy of Plan.docx": 52_000,
                 "backup/TimeMachine/Readme.txt": 1_200,
                 "@sdg1/Holiday 2025/Video 01.mp4": 48_000_000,
                 "@sdg1/Holiday 2025/Video 02.mp4": 61_000_000,
@@ -345,7 +350,7 @@ class FileBrowser:
         """Volumes have a recycle bin; USB and other disks and OneDrive do not."""
         return volume != ONEDRIVE and not volume.startswith(EXTERNAL)
 
-    def _to_bin(self, root: str, target: str, user: str) -> None:
+    def _to_bin(self, root: str, target: str, user: str) -> str:
         rel = os.path.relpath(target, root)
         if rel.split(os.sep)[0] in (".recycle", ".versions"):
             raise UserError("Not allowed")
@@ -369,6 +374,7 @@ class FileBrowser:
                 os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns), follow_symlinks=False)
             except (OSError, NotImplementedError):
                 pass
+        return dest
 
     # ------------------------------------------------------------ upload / download
     def upload_remote(self, path: str, name: str, src: str, overwrite: bool) -> None:

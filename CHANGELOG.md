@@ -1,6 +1,6 @@
 ## 1.0.252
-- Demo and example names replaced with generic ones
-- Documentation: clearer about which disks cannot be wiped
+- New Duplicates page: find files stored more than once in a user's shared folders and move the extra copies to the recycle bin, with Undo
+- Generic demo and example names; clearer note on which disks cannot be wiped
 
 ## 1.0.251
 - Open Talon pages reload by themselves after an update, so they never keep showing the old screens

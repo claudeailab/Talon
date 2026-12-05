@@ -512,6 +512,54 @@
   ]
  },
  {
+  "id": "duplicates",
+  "title": "Duplicates",
+  "group": "Storage",
+  "summary": "Find files stored more than once in a user's shared folders and move the extra copies to the recycle bin.",
+  "page": {
+   "to": "/duplicates",
+   "label": "Open Duplicates"
+  },
+  "sections": [
+   {
+    "id": "search",
+    "title": "Find duplicates",
+    "blocks": [
+     {
+      "img": "duplicates",
+      "alt": "Duplicates with the suggested fixes"
+     },
+     {
+      "steps": [
+       "Choose **Whose files**. Talon searches the shared folders that user can open (all of them for an administrator).",
+       "Click **Find duplicates**. Searching changes nothing. You can leave the page; the results wait there.",
+       "Each group lists the copies of one file. Talon suggests which copy to keep: one in a read-only folder, then one not named like a copy (\"(1)\", \"Copy of\"), not in Downloads, then the oldest. Open a group to keep another copy, or untick it to leave it as it is.",
+       "Click **Review and approve**, check the summary and approve. The extra copies go to the volume's recycle bin."
+      ]
+     },
+     {
+      "p": "Only files with exactly the same contents count, whatever their names. Links, empty files, hidden files, Time Machine backups and app folders (such as node_modules) are left alone. The same file reached through two shared folders is not a copy."
+     },
+     {
+      "p": "Copies in folders the user can only read are listed but never moved."
+     }
+    ]
+   },
+   {
+    "id": "undo",
+    "title": "Safety and undo",
+    "blocks": [
+     {
+      "p": "Right before each copy is moved, Talon checks that it and the kept file have not changed since the search and compares them byte by byte. Anything that changed is skipped. One copy of every file always stays."
+     },
+     {
+      "p": "Under **Fixes**, **Undo** puts all the copies of a fix back where they were. If a new file has the same name now, the copy comes back as \"name (restored)\" and nothing is overwritten. Copies stay in the recycle bin for 30 days."
+     }
+    ]
+   }
+  ]
+ },
+ {
   "id": "shares",
   "title": "Shared Folders",
   "group": "Sharing",

@@ -12,6 +12,7 @@ from typing import Dict, List, Optional
 from . import raid, sharecfg
 from .cloudsync import CloudSync
 from .files import FileBrowser
+from .dupes import Duplicates
 from .folderperms import FolderPerms
 from .jobs import JobRunner, steps
 from .network import Network
@@ -64,6 +65,7 @@ class Nas:
         self.cloud = CloudSync(cfg, self.state, self, demo)
         self.files = FileBrowser(self, demo)
         self.folder_perms = FolderPerms(self, demo)
+        self.duplicates = Duplicates(self)
         from .restore import Restore
         self.restore = Restore(self)
         from .entrausers import EntraUsers

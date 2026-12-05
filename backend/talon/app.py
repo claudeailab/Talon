@@ -159,6 +159,10 @@ ACTIONS = {
     "POST /api/files/versions/restore": ("files", None),
     "POST /api/files/bin/restore": ("files", None),
     "POST /api/files/bin/delete": ("files", None),
+    "POST /api/duplicates/scan": ("files", None),
+    "POST /api/duplicates/stop": ("files", None),
+    "POST /api/duplicates/apply": ("files", None),
+    "POST /api/duplicates/undo": ("files", None),
     "POST /api/onedrive/connect": ("onedrive", "Started signing in to OneDrive"),
     "POST /api/onedrive/disconnect": ("onedrive", None),
     "POST /api/onedrive/refresh": ("onedrive", None),
@@ -444,6 +448,28 @@ def create_app(cfg, platform) -> FastAPI:
     @app.put("/api/folder-perms")
     def folder_perms_set(body: dict = Body(...), user: str = Depends(current_user)):
         return nas.folder_perms.set(str(body.get("volume", "")), str(body.get("path", "")), body, user).to_dict()
+
+    @app.get("/api/duplicates")
+    def duplicates(user: str, _u: str = Depends(current_user)):
+        return nas.duplicates.info(user)
+
+    @app.post("/api/duplicates/scan")
+    def duplicates_scan(body: dict = Body(...), actor: str = Depends(current_user)):
+        return nas.duplicates.scan(str(body.get("user") or ""), actor)
+
+    @app.post("/api/duplicates/stop")
+    def duplicates_stop(_u: str = Depends(current_user)):
+        nas.duplicates.stop()
+        return {"ok": True}
+
+    @app.post("/api/duplicates/apply")
+    def duplicates_apply(body: dict = Body(...), actor: str = Depends(current_user)):
+        return nas.duplicates.apply(str(body.get("user") or ""), str(body.get("scan") or ""),
+                                    body.get("choices") or [], actor)
+
+    @app.post("/api/duplicates/undo")
+    def duplicates_undo(body: dict = Body(...), actor: str = Depends(current_user)):
+        return nas.duplicates.undo(str(body.get("user") or ""), str(body.get("fix") or ""), actor)
 
     @app.get("/api/antivirus")
     def antivirus(_u: str = Depends(current_user)):
