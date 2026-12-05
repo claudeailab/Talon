@@ -1,3 +1,6 @@
+## 1.0.250
+- Dashboard: cards no longer overlap or spill out after Auto arrange or resizing the window
+
 ## 1.0.249
 - Dashboard: every card is exactly as tall as its content, with one-line headers, so no empty space
 

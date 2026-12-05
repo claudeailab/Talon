@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import ReactGridLayout, { useContainerWidth, verticalCompactor, type Compactor, type Layout, type LayoutItem } from "react-grid-layout";
+import ReactGridLayout, { verticalCompactor, type Compactor, type Layout, type LayoutItem } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { LayoutDashboard, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
 import { cx } from "../lib/format";
@@ -47,6 +47,34 @@ function useXl() {
     return () => window.removeEventListener("resize", on);
   }, []);
   return xl;
+}
+
+/**
+ * The width of the cards' area. The area is a different element in each view (the fitted
+ * cards, the free grid while editing), so it is measured on whichever element is attached
+ * now, and again whenever it changes size (react-grid-layout's own hook keeps measuring the
+ * first element only, and the cards were then laid out for a width that no longer applied).
+ */
+function useAreaWidth() {
+  const [width, setWidth] = useState(0);
+  const node = useRef<HTMLDivElement | null>(null);
+  const watch = useRef<ResizeObserver | null>(null);
+  const attach = useCallback((el: HTMLDivElement | null) => {
+    watch.current?.disconnect();
+    watch.current = null;
+    node.current = el;
+    if (!el) return;
+    const measure = () => {
+      const cs = getComputedStyle(el);
+      const w = Math.round(el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0));
+      if (w > 0) setWidth((old) => (old === w ? old : w));
+    };
+    measure();
+    watch.current = new ResizeObserver(measure);
+    watch.current.observe(el);
+  }, []);
+  useEffect(() => () => watch.current?.disconnect(), []);
+  return { width, containerRef: node, attach, mounted: width > 0 };
 }
 
 /** cards starting side by side whose heights differ by at most this much get the same height */
@@ -113,7 +141,7 @@ const bottomOf = (items: DashItem[]) => items.reduce((m, i) => Math.max(m, (i.y 
 export function DashGrid({ cards, layout, editing }: { cards: Record<string, ReactNode | null>; layout: DashLayout; editing: boolean }) {
   const qc = useQueryClient();
   const xl = useXl();
-  const { width, containerRef, mounted } = useContainerWidth();
+  const { width, containerRef, attach, mounted } = useAreaWidth();
   const flow = useRef<HTMLDivElement>(null);
   const els = useRef(new Map<string, HTMLDivElement>());
   const [draft, setDraft] = useState<DashLayout | null>(null);
@@ -378,7 +406,7 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
     const { spots, height } = fitLayout(visible(layout), fit, width);
     return (
       <>
-        <div ref={containerRef} className="dashgrid relative w-full" style={{ height }}>
+        <div ref={attach} className="dashgrid relative w-full" style={{ height }}>
           {mounted &&
             visible(layout).map((it) => {
               const p = spots.get(it.id)!;
@@ -414,7 +442,7 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
       : undefined;
     return (
       <>
-        <div ref={containerRef} className={cx("dashgrid -mx-0.5 rounded-2xl", editing && "editing", hint.blocked && "blocked")} style={guides}>
+        <div ref={attach} className={cx("dashgrid -mx-0.5 rounded-2xl", editing && "editing", hint.blocked && "blocked")} style={guides}>
           {mounted && (
             <ReactGridLayout
               key={rev}
