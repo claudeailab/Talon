@@ -1,3 +1,7 @@
+## 1.0.252
+- Demo and example names replaced with generic ones
+- Documentation: clearer about which disks cannot be wiped
+
 ## 1.0.251
 - Open Talon pages reload by themselves after an update, so they never keep showing the old screens
 

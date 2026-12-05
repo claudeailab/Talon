@@ -21,7 +21,7 @@ def test_added_users_get_web_access_which_can_be_turned_off(client):
     _setup(client)
     people = client.get("/api/entra/directory").json()
     assert len(people) >= 3 and not any(p["added"] for p in people)
-    assert len(client.get("/api/entra/directory", params={"q": "maria"}).json()) == 1
+    assert len(client.get("/api/entra/directory", params={"q": "emma"}).json()) == 1
     ids = [people[0]["id"], people[1]["id"]]
     assert client.post("/api/entra/users", json={"ids": ids}).json()["added"] == 2
     users = client.get("/api/entra/users").json()["users"]

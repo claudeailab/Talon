@@ -879,10 +879,10 @@ def _demo_connections(now: float) -> List[dict]:
          "file": "IMG_1402.HEIC", "folder": "Photos/2026/12-2026", "files": 31, "bytes": 214_000_000,
          "speed": 4_200_000, "files_today": 81, "bytes_today": 402_000_000,
          "last_seen": int(now), "last_upload": int(now - 2)},
-        {"user": "maria", "app": "Talon NAS app", "where": "Home network", "status": "done",
-         "file": "", "folder": "Family/Maria/2026/12-2026", "files": 18, "bytes": 96_000_000, "speed": 0,
+        {"user": "emma", "app": "Talon NAS app", "where": "Home network", "status": "done",
+         "file": "", "folder": "Family/Emma/2026/12-2026", "files": 18, "bytes": 96_000_000, "speed": 0,
          "files_today": 18, "bytes_today": 96_000_000, "last_seen": int(now - 1500), "last_upload": int(now - 1500)},
-        {"user": "george", "app": "Windows", "where": "Home network", "status": "idle",
+        {"user": "david", "app": "Windows", "where": "Home network", "status": "idle",
          "file": "", "folder": "", "files": 0, "bytes": 0, "speed": 0, "files_today": 0, "bytes_today": 0,
          "last_seen": int(now - 7200), "last_upload": None},
     ]

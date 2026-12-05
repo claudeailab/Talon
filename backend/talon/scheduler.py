@@ -498,7 +498,7 @@ class Scheduler:
                         r.update(last_output=time.time(), progress={
                             "percent": round(i * 100 / 12), "bytes": total * i // 12,
                             "speed": 48 * 1024 ** 2, "eta": (12 - i) * 4, "source": "rsync"})
-                        out(f"Photos/2026/Holiday in Paphos/IMG_{4100 + i}.HEIC")
+                        out(f"Photos/2026/Summer holiday/IMG_{4100 + i}.HEIC")
                 code = 0
             else:
                 code = execute(t["script"], t["run_as"], t["timeout"] * 60, out, started,

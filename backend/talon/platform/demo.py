@@ -29,7 +29,7 @@ class DemoPlatform:
         self.lock = threading.RLock()
         self.pause = 0.0          # simulated command time; none while seeding the demo disks
         self.hostname = "talon-demo"
-        self.tz = "Europe/Nicosia"
+        self.tz = "Europe/London"
         self.disks: Dict[str, dict] = {}
         for name, model, size, kind, serial in [
             ("nvme0n1", "Samsung SSD 990 PRO 1TB", 1 * TB, "nvme", "S6Z1NJ0W"),
@@ -103,10 +103,10 @@ class DemoPlatform:
                        "mountpoint": "/srv/nas/backup", "created": time.time() - 86400 * 30,
                        "uuid": u2, "md_uuid": None},
         }
-        for n, full in [("alice", "Alice Georgiou"), ("bob", "Bob Ioannou"),
-                        ("maria", "Maria Christou")]:
+        for n, full in [("alice", "Alice Morgan"), ("bob", "Bob Carter"),
+                        ("emma", "Emma Wilson")]:
             self.create_user(n, full, DEMO_PASSWORD, "nasusers", [])
-        self.groups["family"] = {"alice", "bob", "maria"}
+        self.groups["family"] = {"alice", "bob", "emma"}
         self.groups["office"] = {"alice"}
         self.users["bob"]["disabled"] = False
 

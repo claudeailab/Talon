@@ -1463,7 +1463,7 @@ class CloudSync:
             time.sleep(0.5)
             r.update(files=total * i // 20, bytes=size * i // 20, speed=size / 10, active=time.time())
             when = time.strftime("%H:%M:%S")
-            r["log"].append(f"{when}\tINFO\tPictures/2026/Holiday in Paphos/IMG_{4000 + i}.HEIC\tCopied (new)")
+            r["log"].append(f"{when}\tINFO\tPictures/2026/Summer holiday/IMG_{4000 + i}.HEIC\tCopied (new)")
             if i == 12:
                 r["log"].append(f"{when}\tNOTICE\tPictures/2026/Screenshot 2026-11-20 at 14.02.11.png"
                                 "\tSkipped: the file is in use (demo)")

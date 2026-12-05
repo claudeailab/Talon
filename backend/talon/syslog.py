@@ -110,7 +110,7 @@ class SystemLog:
                 ("disks", "smartd", "warning", "Device: /dev/sdb [SAT], Temperature changed +4 Celsius to 56 Celsius"),
                 ("disks", "smartd", "info", "Device: /dev/sda [SAT], SMART Usage Attribute: 194 Temperature_Celsius changed from 64 to 63"),
                 ("disks", "mdadm", "info", "RebuildFinished event detected on md device /dev/md0"),
-                ("samba", "smbd", "info", "maria connected to service Documents"),
+                ("samba", "smbd", "info", "emma connected to service Documents"),
                 ("samba", "smbd", "warning", "Authentication for user [guest] -> [guest] FAILED with error NT_STATUS_NO_SUCH_USER"),
                 ("samba", "nmbd", "info", "Samba name server TALON-DEMO is now a local master browser for workgroup WORKGROUP"),
                 ("nfs", "rpc.mountd", "info", "authenticated mount request from 192.168.1.50:812 for /srv/nas/tank/Media"),

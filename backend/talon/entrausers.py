@@ -25,14 +25,14 @@ from .util import UserError
 
 PENDING_SECONDS = 900
 DEMO_DIRECTORY = [
-    {"id": "d1a1c0de-0000-4000-8000-000000000001", "name": "Maria Georgiou", "upn": "maria@contoso.com",
-     "email": "maria@contoso.com", "enabled": True},
-    {"id": "d1a1c0de-0000-4000-8000-000000000002", "name": "Nikos Pappas", "upn": "nikos@contoso.com",
-     "email": "nikos@contoso.com", "enabled": True},
-    {"id": "d1a1c0de-0000-4000-8000-000000000003", "name": "Elena Christou", "upn": "elena@contoso.com",
-     "email": "elena@contoso.com", "enabled": True},
-    {"id": "d1a1c0de-0000-4000-8000-000000000004", "name": "Andreas Ioannou", "upn": "andreas@contoso.com",
-     "email": "andreas@contoso.com", "enabled": False},
+    {"id": "d1a1c0de-0000-4000-8000-000000000001", "name": "Emma Wilson", "upn": "emma@contoso.com",
+     "email": "emma@contoso.com", "enabled": True},
+    {"id": "d1a1c0de-0000-4000-8000-000000000002", "name": "Noah Bennett", "upn": "noah@contoso.com",
+     "email": "noah@contoso.com", "enabled": True},
+    {"id": "d1a1c0de-0000-4000-8000-000000000003", "name": "Olivia Hayes", "upn": "olivia@contoso.com",
+     "email": "olivia@contoso.com", "enabled": True},
+    {"id": "d1a1c0de-0000-4000-8000-000000000004", "name": "Liam Foster", "upn": "liam@contoso.com",
+     "email": "liam@contoso.com", "enabled": False},
 ]
 
 
