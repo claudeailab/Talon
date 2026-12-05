@@ -79,8 +79,8 @@ const NAV: { section: string; items: { to: string; label: string; icon: Componen
     items: [
       { to: "/backup", label: "Backup", icon: DatabaseBackup, page: BackupPage },
       { to: "/browser", label: "Browser", icon: FolderTree, page: FilesPage },
-      { to: "/duplicates", label: "Duplicates", icon: Copy, page: DuplicatesPage },
       { to: "/onedrive", label: "OneDrive", icon: Cloud, page: OneDrivePage },
+      { to: "/duplicates", label: "Duplicates", icon: Copy, page: DuplicatesPage },
     ],
   },
   {

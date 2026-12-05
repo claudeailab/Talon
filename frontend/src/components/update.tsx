@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Sparkles } from "lucide-react";
-import { api } from "../lib/api";
+import { api, setUpdating } from "../lib/api";
 import { cx } from "../lib/format";
 import { useFollow } from "../lib/hooks";
 import type { UpdateStatus } from "../lib/types";
@@ -59,8 +59,12 @@ export function UpdateOverlay() {
     setOffline(watching && (status.isError || health.isError));
   }, [watching, status.isError, health.isError, status.dataUpdatedAt, health.dataUpdatedAt]);
 
-  // finished: reload into the new UI
-  const done = watching && st?.state === "success" && health.data?.version === st.target;
+  // the page does not reload by itself for the new version while this screen shows (api.ts)
+  useEffect(() => setUpdating(watching), [watching]);
+
+  // finished as soon as the NAS answers with the new version (the updater's own last check),
+  // also when the update's status cannot be read just then: reload into the new UI
+  const done = watching && !!st?.target && st.state !== "failed" && health.data?.version === st.target;
   useEffect(() => {
     if (!done) return;
     const t = setTimeout(() => location.reload(), 3000);

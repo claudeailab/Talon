@@ -18,13 +18,18 @@ export function setUnauthorizedHandler(fn: () => void) {
  * that somehow still gets the old files cannot reload in a loop.
  */
 let pageVersion: string | null = null;
+/* while this page shows a Talon update, the update screen reloads it at the end itself */
+let updating = false;
+export function setUpdating(on: boolean) {
+  updating = on;
+}
 function noteVersion(v: string | null) {
   if (!v) return;
   if (pageVersion === null) {
     pageVersion = v;
     return;
   }
-  if (v === pageVersion || sessionStorage.getItem("talon-reloaded-for") === v) return;
+  if (updating || v === pageVersion || sessionStorage.getItem("talon-reloaded-for") === v) return;
   sessionStorage.setItem("talon-reloaded-for", v);
   location.reload();
 }

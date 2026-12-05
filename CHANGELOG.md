@@ -1,3 +1,7 @@
+## 1.0.255
+- Talon updates in the web interface finish at 100% and reload, instead of stopping at 88%
+- Duplicates is listed below OneDrive in the menu
+
 ## 1.0.254
 - Scheduled shows everything Talon runs by itself (tonight, the week, all jobs), what could go wrong, and a one-click fix
 - Updates and restarts wait for running backups, virus scans and scripts; missed backups and scans catch up after the NAS was off
