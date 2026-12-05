@@ -128,10 +128,12 @@ enum BackgroundBackup {
 
     private static func handle(_ task: BGProcessingTask) {
         schedule()
-        // sends the photos itself until iOS ends the run (uploads handed to iOS from the
-        // background wait until iOS sees fit, often for hours)
+        // sends the photos itself for 3 minutes (iOS may end the run any time after, with only
+        // seconds' notice), then hands the rest to iOS until the run ends; iOS uploads those
+        // when it sees fit, usually while the iPhone charges on Wi-Fi
         let work = Task { @MainActor in
-            _ = await PhotoBackup.shared.backUpInBackground(sendUntil: .distantFuture, queueUntil: .distantFuture, source: .charging)
+            _ = await PhotoBackup.shared.backUpInBackground(sendUntil: Date().addingTimeInterval(3 * 60), queueUntil: .distantFuture,
+                                                            source: .charging)
             Notifier.postSummary()
             task.setTaskCompleted(success: true)
         }

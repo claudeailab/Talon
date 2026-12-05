@@ -71,7 +71,8 @@ With **Backup Automatically** on:
 - a backup started in the app goes on after you leave it (iOS 26 and later, with its
   progress shown by iOS; earlier versions hand what is left to iOS);
 - iOS wakes the app in the background now and then, usually at night while the iPhone
-  charges, and the app sends the new photos itself while iOS lets it run.
+  charges: the app sends the new photos itself for a few minutes, then hands the rest to
+  iOS, which uploads them when it sees fit (usually while the iPhone charges on Wi-Fi).
 
 **Photos → Background backups** lists every background run: when it happened and what it
 sent. For a moment you choose, the Shortcuts app has the action **Backup Photos with Talon**
