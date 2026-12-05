@@ -11,6 +11,8 @@ struct PhotoBackupView: View {
     @Environment(\.dav) private var dav
     @State private var choosing = false
     @State private var allowed = PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading
+    @State private var refreshStatus = UIApplication.shared.backgroundRefreshStatus
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     var body: some View {
         Form {
@@ -52,7 +54,7 @@ struct PhotoBackupView: View {
             } header: {
                 Text("Settings")
             } footer: {
-                Text(backup.automatic ? "New photos & videos are backed up when you open Talon, and in the background when iOS allows it. Talon tells you when a backup in the background is done." : "Sorted by year and month. Originals are always backed up; Live Photos and edits are added next to them.")
+                Text(backup.automatic ? "New photos & videos are backed up when you open Talon, and in the background while the iPhone charges, when iOS allows it. Talon tells you when a backup in the background is done." : "Sorted by year and month. Originals are always backed up; turn on Live Photos and Edited Versions to add them next to the originals.")
             }
             Section {
                 if backup.running {
@@ -61,7 +63,7 @@ struct PhotoBackupView: View {
                     Button {
                         Task {
                             allowed = await PhotoBackup.authorize()
-                            if let dav, allowed { backup.start(dav) }
+                            if let dav, allowed { backup.start(dav, byUser: true) }
                         }
                     } label: { centered("Back up now") }
                     .disabled(backup.folder.isEmpty || (!backup.pictures && !backup.videos))
@@ -69,12 +71,30 @@ struct PhotoBackupView: View {
             } footer: {
                 Text("You can leave the app: what is left goes on in the background.")
             }
-            Section {
-                ShortcutsLink()
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
-            } footer: {
-                Text("In Shortcuts, add the action \u{201C}Backup Photos\u{201D} to an automation, e.g. when your iPhone starts charging, to back up without opening Talon.")
+            if backup.automatic {
+                Section {
+                    if let blocked = backgroundBlocked {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label(blocked, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            if refreshStatus != .available {
+                                Button("Open Settings") {
+                                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    NavigationLink { BackgroundLogView() } label: {
+                        HStack {
+                            Label("Background backups", systemImage: "clock.arrow.circlepath")
+                            Spacer()
+                            Text(lastBackground).foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("When iOS last let Talon back up without the app open, and what it did.")
+                }
             }
             if !Pro.free {
                 Section {
@@ -107,6 +127,8 @@ struct PhotoBackupView: View {
         }
         // back from the iPhone's Settings: access may have been allowed there
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            refreshStatus = UIApplication.shared.backgroundRefreshStatus
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             guard pro.active else { return }
             let now = PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading
             if now != allowed {
@@ -195,12 +217,29 @@ struct PhotoBackupView: View {
                 }
                 Button("Try again") {
                     backup.setProblem(nil)
-                    if let dav { backup.start(dav) }
+                    if let dav { backup.start(dav, byUser: true) }
                 }
                 .buttonStyle(.bordered)
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// why iOS will not run backups in the background now, or nil
+    private var backgroundBlocked: String? {
+        switch refreshStatus {
+        case .denied: return "Background App Refresh is off, so Talon can't back up in the background. Turn it on for Talon (Open Settings), and under General → Background App Refresh."
+        case .restricted: return "Background App Refresh is not allowed on this iPhone (Screen Time or a profile), so Talon can't back up in the background."
+        default: break
+        }
+        if lowPower { return "Low Power Mode is on: iOS doesn't run background backups until it is off." }
+        return nil
+    }
+
+    /// the newest entry of the background log, short
+    private var lastBackground: String {
+        guard let e = BackgroundLog.load().first else { return "None yet" }
+        return e.date.formatted(.relative(presentation: .named))
     }
 
     private func centered(_ text: String) -> some View {
@@ -217,7 +256,7 @@ struct PhotoBackupView: View {
                 Label("Talon Pro", systemImage: "star.circle.fill")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.tint)
-                Text("Talon is free. Browsing, opening, sharing and uploading your files cost nothing; Talon Pro adds automatic camera roll backup.")
+                Text("Talon is free. Browsing, opening, sharing and uploading your files cost nothing; Talon Pro adds camera roll backup.")
             }
             .padding(.vertical, 4)
         }
@@ -329,7 +368,7 @@ struct SkippedView: View {
             }
             Section {
                 Button {
-                    if let dav { backup.start(dav, retrySkipped: true) }
+                    if let dav { backup.start(dav, retrySkipped: true, byUser: true) }
                     dismiss()
                 } label: {
                     HStack { Spacer(); Text("Try again now").bold(); Spacer() }
@@ -339,5 +378,44 @@ struct SkippedView: View {
         }
         .navigationTitle("Not backed up")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// What the backups without the app open did, newest first (BackgroundLog).
+struct BackgroundLogView: View {
+    @State private var entries = BackgroundLog.load()
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(entries) { e in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(e.source.title).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text(e.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(e.text).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if entries.isEmpty {
+                    Text("None yet").foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("iOS decides when Talon may run in the background: usually while the iPhone charges, mostly at night, and not in Low Power Mode or after Talon was swiped away in the app switcher. A backup you start in Talon goes on after you leave the app.")
+            }
+            Section {
+                ShortcutsLink()
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+            } footer: {
+                Text("To back up at a moment you choose, use the action \u{201C}Backup Photos with Talon\u{201D} in a Shortcuts automation.")
+            }
+        }
+        .navigationTitle("Background backups")
+        .navigationBarTitleDisplayMode(.inline)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            entries = BackgroundLog.load()
+        }
     }
 }

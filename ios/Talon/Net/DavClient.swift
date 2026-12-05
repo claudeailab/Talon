@@ -206,6 +206,12 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
             let (data, resp) = try await session.upload(for: r, fromFile: file)
             guard let h = resp as? HTTPURLResponse else { throw DavError.unreachable("No answer from the NAS.") }
             try ok(data, h)
+            // only Talon's own answer (it always carries a DAV header) means the file arrived,
+            // not a page of a service in front of the NAS
+            if h.value(forHTTPHeaderField: "DAV") == nil {
+                onSignInNeeded?()
+                throw DavError.signIn(denied: false)
+            }
         } catch {
             throw mapped(error)
         }

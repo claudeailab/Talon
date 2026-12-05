@@ -201,6 +201,8 @@ from Apple appear under **App Review** (you also get an email); after changing N
 ```
 • Save to Talon: share photos, videos and files from any app straight to a folder on your NAS
 • Talon in the Files app: open, save and delete files on your NAS from any app
+• Photos → Background backups shows when Talon last backed up in the background and what it sent
+• A backup you start goes on after you leave the app (iOS 26 and later)
 • A short tour of Talon the first time you open it
 ```
 

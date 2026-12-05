@@ -13,13 +13,13 @@ struct HelpView: View {
     private let sections: [(String, [Topic])] = [
         ("Photo backup", [
             Topic(title: "Backup automatically",
-                  text: "New photos & videos are backed up when you open Talon, and in the background when iOS allows it, usually at night while the iPhone charges. iOS decides when; it skips Low Power Mode and apps swiped away in the app switcher. Needs Talon Pro."),
+                  text: "New photos & videos are backed up when you open Talon, and in the background when iOS allows it, usually at night while the iPhone charges. iOS decides when; it skips Low Power Mode and apps swiped away in the app switcher. Photos → Background backups shows when it last ran and what it did. Needs Talon Pro."),
             Topic(title: "NAS behind sign-in",
                   text: "If your NAS is behind a sign-in page (Cloudflare Access, Authentik, Authelia…), automatic backups pause when that sign-in expires, until you open Talon and sign in again. To avoid this, lengthen the session time with your provider, or add an app token from your provider under Settings → Advanced."),
-            Topic(title: "Shortcuts automation",
-                  text: "Talon adds a Backup Photos action to the Shortcuts app (the Shortcuts button on the Photos tab opens it). To back up every time the iPhone charges, in Shortcuts tap Automation → + → Charger → Is Connected → Backup Photos → Run Immediately. If the action is missing, open Talon once, then Shortcuts again. Needs Talon Pro."),
+            Topic(title: "Shortcuts",
+                  text: "Talon adds the action \u{201C}Backup Photos with Talon\u{201D} to the Shortcuts app; search for Talon to find it. You can run it yourself or from an automation, e.g. when the iPhone starts charging. Needs Talon Pro."),
             Topic(title: "Leaving the app during a backup",
-                  text: "You can leave Talon while it backs up: what is left is handed to iOS, which uploads it in the background. Talon sends a notification when it is done, if you allow notifications."),
+                  text: "You can leave Talon while it backs up. On iOS 26 and later the backup goes on and iOS shows its progress; on earlier versions what is left is handed to iOS, which uploads it when it sees fit. Talon sends a notification when it is done, if you allow notifications."),
             Topic(title: "Not backed up",
                   text: "A photo or video that can't be sent (e.g. refused as too large at the address in use) is skipped and the rest goes on. Photos → Not backed up lists them and why. One refused as too large is tried again over your other address (Settings → Home & away), or when you tap Try again now; others on every backup."),
             Topic(title: "Live Photos and edits",
@@ -43,7 +43,7 @@ struct HelpView: View {
         ]),
         ("Talon", [
             Topic(title: "Talon Pro and what is free",
-                  text: "Talon is free. Browsing, opening, sharing and uploading your files cost nothing; Talon Pro adds automatic camera roll backup. Manage or cancel it in Settings → your name → Subscriptions."),
+                  text: "Talon is free. Browsing, opening, sharing and uploading your files cost nothing; Talon Pro adds camera roll backup. Manage or cancel it in Settings → your name → Subscriptions."),
             Topic(title: "Home & away",
                   text: "Under Settings → Home & away, add your NAS's second address: its address on your home network, or the one you use away from home. Talon uses the home address when it answers and the other one elsewhere, and switches by itself. It checks that both lead to the same NAS before sending your password."),
             Topic(title: "Password changed",

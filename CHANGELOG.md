@@ -1,3 +1,6 @@
+## 1.0.253
+- Guide: how the iPhone app backs up photos in the background, and where to see that it did
+
 ## 1.0.252
 - New Duplicates page: find files stored more than once in a user's shared folders and move the extra copies to the recycle bin, with Undo
 - Generic demo and example names; clearer note on which disks cannot be wiped

@@ -757,7 +757,7 @@
       ]
      },
      {
-      "tip": "With **Backup Automatically** on, new photos are also sent without opening the app: iOS wakes Talon in the background now and then (usually at night while charging) and uploads them by itself. For a fixed moment, add a Shortcuts automation, for example **Charger is connected → Backup Photos (Talon)**. iOS skips background work in Low Power Mode and after the app was swiped away in the app switcher."
+      "tip": "With **Backup Automatically** on, new photos are also sent without opening the app: iOS wakes Talon in the background now and then (usually at night while charging) and Talon sends them. **Photos → Background backups** shows when that last happened and what it did. A backup started in the app goes on after you leave it (iOS 26 and later). The Shortcuts app has the action **Backup Photos with Talon** for a moment you choose. iOS skips background work in Low Power Mode and after the app was swiped away in the app switcher."
      },
      {
       "p": "**Behind a sign-in page** (Cloudflare Access, Authentik, Authelia…): the app shows that page when it is needed and keeps the sign-in until your provider ends it. Automatic backups pause when it ends, until you open the app and sign in again; to avoid this, lengthen the session time with your provider, or add an app token from your provider under **Settings → Advanced → Sign-in tokens** (a name, and the headers your provider names for it). Some services take at most 100 MB per upload (e.g. Cloudflare's free plan), so very large videos only back up at home. The **?** at the top of Files opens the app's Help."

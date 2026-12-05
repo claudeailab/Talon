@@ -9,11 +9,15 @@ enum FilesDomain {
         if signedIn {
             NSFileProviderManager.add(domain) { error in
                 if let error { print("Files: \(error.localizedDescription)") }
-                // a new sign-in or NAS: Files lists the folders again
-                NSFileProviderManager(for: domain)?.signalEnumerator(for: .rootContainer) { _ in }
+                refresh()
             }
         } else {
             NSFileProviderManager.removeAllDomains { _ in }
         }
+    }
+
+    /// Files lists the folders it has shown again (changes made in the app or elsewhere).
+    static func refresh() {
+        NSFileProviderManager(for: domain)?.signalEnumerator(for: .workingSet) { _ in }
     }
 }

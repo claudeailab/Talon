@@ -39,8 +39,8 @@ targets:
     info:
       path: Talon/Info.plist
       properties:
-        UIBackgroundModes: [processing, fetch]
-        BGTaskSchedulerPermittedIdentifiers: [io.github.claudeailab.talon.backup]
+        UIBackgroundModes: [processing]
+        BGTaskSchedulerPermittedIdentifiers: [io.github.claudeailab.talon.backup, io.github.claudeailab.talon.continued.*]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true

@@ -215,11 +215,16 @@ jobs:
   ios:
     needs: changes
     if: needs.changes.outputs.ios == '1'
-    runs-on: macos-15
+    runs-on: xcode-27          # the same Xcode as the App Store upload (the app uses iOS 26 APIs)
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - name: Use Xcode 27
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+          case "$(xcodebuild -version | head -1)" in "Xcode 2"[7-9]*|"Xcode "[3-9]*) ;; *) echo "::error::Xcode 27 or later is needed"; exit 1;; esac
       - name: Generate the Xcode project
         run: brew install xcodegen && cd ios && xcodegen
       - name: Build the unsigned IPA

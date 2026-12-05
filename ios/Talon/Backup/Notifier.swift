@@ -21,8 +21,10 @@ enum Notifier {
     private static let doneKey = "backup.bgDone"
 
     /// One more photo or video arrived on the NAS by a background upload.
-    static func countUpload() {
-        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: doneKey) + 1, forKey: doneKey)
+    static func countUpload() { countUploads(1) }
+
+    static func countUploads(_ n: Int) {
+        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: doneKey) + n, forKey: doneKey)
     }
 
     /// After iOS finished the background uploads: one notification with how many arrived.

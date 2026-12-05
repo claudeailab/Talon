@@ -44,6 +44,7 @@ struct SettingsView: View {
         .confirmationDialog("Sign out of this NAS?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) {
                 backup.stop()
+                BackgroundUploader.shared.cancelAll()     // they would go on with the old sign-in
                 session.signOut()
             }
         } message: {

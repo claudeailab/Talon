@@ -72,9 +72,18 @@ final class ShareModel: ObservableObject {
     func cancel() { finish(true) }
 
     func save() async {
-        guard let client, !path.isEmpty else { return }
+        guard let client, !path.isEmpty, stage == .browsing else { return }
+        // at once, so a second tap on Save does nothing
+        stage = .saving(done: saved, total: providers.count)
         UserDefaults.standard.set(path, forKey: "share.folder")
-        var taken = Set((try? await client.list(path))?.map { $0.name.lowercased() } ?? [])
+        // the names in the folder, so nothing there is replaced; not saved when unknown
+        var taken: Set<String>
+        do {
+            taken = Set(try await client.list(path).map { $0.name.lowercased() })
+        } catch {
+            stage = .failed(error.localizedDescription)
+            return
+        }
         for (i, p) in providers.enumerated() where i >= saved {
             stage = .saving(done: i, total: providers.count)
             do {
@@ -94,14 +103,15 @@ final class ShareModel: ObservableObject {
         finish(false)
     }
 
-    /// "Photo.jpg" → "Photo (2).jpg" when the folder has one: nothing on the NAS is replaced
+    /// "Photo.jpg" → "Photo 2.jpg" (as the app's Keep both) when the folder has one: nothing
+    /// on the NAS is replaced
     static func freeName(_ name: String, taken: Set<String>) -> String {
         guard taken.contains(name.lowercased()) else { return name }
         let ext = (name as NSString).pathExtension
         let stem = (name as NSString).deletingPathExtension
         var n = 2
         while true {
-            let candidate = ext.isEmpty ? "\(stem) (\(n))" : "\(stem) (\(n)).\(ext)"
+            let candidate = ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
             if !taken.contains(candidate.lowercased()) { return candidate }
             n += 1
         }

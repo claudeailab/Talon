@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Foundation
 import Photos
 import UIKit
@@ -41,7 +42,7 @@ final class PhotoBackup: ObservableObject {
 
     /// What a backup without the app's screens did (the Shortcuts action, background runs).
     enum QueueResult {
-        case queued(Int), nothingNew, off, busy, noFolder, noPro, noAccess, notSignedIn, failed(String)
+        case sent(Int, queued: Int, left: Int), nothingNew, off, busy, noFolder, noPro, noAccess, notSignedIn, failed(String)
     }
 
     @Published var state: State = .idle
@@ -82,8 +83,15 @@ final class PhotoBackup: ObservableObject {
     @Published private(set) var problem: Problem? = UserDefaults.standard.string(forKey: "backup.problem").flatMap(Problem.init(rawValue:))
 
     private var task: Task<Void, Never>?
+    /// iOS 26 and later: iOS keeps a backup started in the app going after the app is left
+    /// (ContinuedBackup), with its progress shown by iOS
+    private var continued: AnyObject?
     private var queueing = false
     private var uploaded: Set<String> = []
+    /// paths on the NAS given to a file in this backup or still being uploaded by iOS: another
+    /// photo with the same name gets its own name instead (nothing on the NAS is replaced)
+    private var reserved: Set<String> = []
+    private var countsSoon: Task<Void, Never>?
     private var storeKey = ""
     private var account: Account?
 
@@ -257,7 +265,12 @@ final class PhotoBackup: ObservableObject {
             uploaded.insert(key)
             waiting = max(0, waiting - 1)
             save()
-            Task { await refreshCounts() }
+            // once after a burst of finished uploads (it looks at the whole library)
+            countsSoon?.cancel()
+            countsSoon = Task {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if !Task.isCancelled { await refreshCounts() }
+            }
         } else {
             var ids = Set((try? JSONDecoder().decode([String].self, from: Data(contentsOf: storeURL(store)))) ?? [])
             ids.insert(key)
@@ -284,31 +297,34 @@ final class PhotoBackup: ObservableObject {
 
     // MARK: running ("Back up now", and each time the app opens with Backup Automatically)
 
-    func start(_ client: DavClient, retrySkipped: Bool = false) {
+    /// byUser: started with a button (iOS 26 and later then keep it going after the app is
+    /// left); the backup when the app opens is handed to iOS as before when the app is left
+    func start(_ client: DavClient, retrySkipped: Bool = false, byUser: Bool = false) {
         guard !running, !queueing, !folder.isEmpty, Pro.shared.active else { return }
-        task = Task { await run(client, retrySkipped: retrySkipped) }
+        task = Task { await run(client, retrySkipped: retrySkipped, byUser: byUser) }
     }
 
     func stop() {
         task?.cancel()
     }
 
-    /// The app goes to the background during a backup: it stops here, and what is left is
-    /// handed to iOS, which uploads it in the background (as many as can be prepared in the
-    /// time iOS gives; the rest follow on the next backup).
+    /// The app goes to the background during a backup that iOS does not keep going (before
+    /// iOS 26): it stops here, and what is left is handed to iOS, which uploads it in the
+    /// background (as many as can be prepared in the time iOS gives; the rest follow on the
+    /// next backup).
     func handOff() {
-        guard running, let old = task else { return }
+        guard running, continued == nil, let old = task else { return }
         let bg = BackgroundTime()
         let work = Task { @MainActor in
             old.cancel()
             await old.value
-            _ = await self.queueNewPhotos(until: Date().addingTimeInterval(20), force: true)
+            _ = await self.backUpInBackground(sendUntil: Date(), queueUntil: Date().addingTimeInterval(20), force: true, source: .leftApp)
             bg.end()
         }
         bg.begin("Photo backup hand-off") { work.cancel() }
     }
 
-    private func run(_ client: DavClient, retrySkipped: Bool) async {
+    private func run(_ client: DavClient, retrySkipped: Bool, byUser: Bool) async {
         state = .preparing
         done = 0
         current = ""
@@ -326,16 +342,24 @@ final class PhotoBackup: ObservableObject {
         }
         setProblem(nil)
         let format = client.dateFormat
+        reserved = await BackgroundUploader.shared.pendingPaths()
         let list = await todo(client, retrySkipped: retrySkipped)
         total = list.count
         state = .running
-        // keep the screen on; if the app is left, handOff() passes the rest to iOS
+        // keep the screen on. If the app is left, iOS 26 and later keep the backup going (with
+        // its progress shown by iOS); earlier ones get what is left from handOff()
         UIApplication.shared.isIdleTimerDisabled = true
+        var finished = false
+        if #available(iOS 26.0, *), byUser, !list.isEmpty {
+            continued = ContinuedBackup.begin(total: list.count) { [weak self] in self?.task?.cancel() }
+        }
         let bg = BackgroundTime()
-        bg.begin("Photo backup") { [weak self] in self?.task?.cancel() }
+        if continued == nil { bg.begin("Photo backup") { [weak self] in self?.task?.cancel() } }
         defer {
             UIApplication.shared.isIdleTimerDisabled = false
             bg.end()
+            if #available(iOS 26.0, *) { (continued as? ContinuedBackup)?.end(success: finished) }
+            continued = nil
         }
         var made = Set<String>()
         do {
@@ -358,12 +382,19 @@ final class PhotoBackup: ObservableObject {
                               tooLarge: why.1, at: why.1 ? Self.addressKey(client.base) : nil))
                 }
                 done += 1
+                if #available(iOS 26.0, *) { (continued as? ContinuedBackup)?.update(done: done, total: total) }
                 if done % 10 == 0 { save() }
             }
             save()
+            finished = true
             lastRun = Date()
             UserDefaults.standard.set(lastRun, forKey: "backup.last")
             state = .done
+            // finished after the app was left (iOS 26 and later keep it going)
+            if UIApplication.shared.applicationState != .active, total > 0 {
+                Notifier.post(id: "backup.done", title: "Photo backup",
+                              body: total == 1 ? "Backed up 1 new photo or video to your NAS." : "Backed up \(total) new photos and videos to your NAS.")
+            }
         } catch is CancellationError {
             save()
             state = .idle
@@ -382,10 +413,20 @@ final class PhotoBackup: ObservableObject {
 
     // MARK: without opening the app
 
-    /// Finds new photos and hands them to iOS, which uploads them even after the app is
-    /// closed. Called by iOS in the background (at night, while charging), by the Shortcuts
-    /// action "Backup Photos" and when the app is left during a backup; stops at the deadline.
-    func queueNewPhotos(until deadline: Date, force: Bool = false) async -> QueueResult {
+    /// Backs up new photos without the app's screens: sends them itself until `sendUntil`
+    /// (iOS waits with uploads handed to it from the background, often for hours), then hands
+    /// what is left to iOS until `queueUntil`, which uploads them later even with the app
+    /// closed. Called by iOS in the background (while charging), by the Shortcuts action and
+    /// when the app is left during a backup (iOS 16-25); stops when cancelled.
+    func backUpInBackground(sendUntil: Date, queueUntil: Date, force: Bool = false, source: BackgroundLog.Source) async -> QueueResult {
+        let result = await backUpInBackground(sendUntil: sendUntil, queueUntil: queueUntil, force: force)
+        BackgroundLog.add(source, Self.text(result))
+        // for the notification when iOS ran it (a Shortcut says it itself)
+        if source == .charging, case let .sent(n, _, _) = result, n > 0 { Notifier.countUploads(n) }
+        return result
+    }
+
+    private func backUpInBackground(sendUntil: Date, queueUntil: Date, force: Bool) async -> QueueResult {
         guard force || automatic else { return .off }
         guard Pro.shared.active else { return .noPro }
         guard !folder.isEmpty else { return .noFolder }
@@ -404,36 +445,59 @@ final class PhotoBackup: ObservableObject {
         setProblem(nil)
         let format = client.dateFormat
         let pendingBefore = await BackgroundUploader.shared.pendingAssets().count
+        reserved = await BackgroundUploader.shared.pendingPaths()
         let list = await todo(client, retrySkipped: false)
         var made = Set<String>()
-        var queued = 0
-        for asset in list {
-            if Date() > deadline || Task.isCancelled || queued >= 500 { break }
+        var sent = 0, queued = 0, left = 0, handled = 0
+        var stopped: Error?
+        for (i, asset) in list.enumerated() {
+            if Task.isCancelled || Date() > queueUntil || queued >= 500 { left = list.count - i; break }
+            let direct = Date() < sendUntil
+            var sending: Job?
             do {
-                let jobs = try await prepare(asset, client, format, &made, keep: true)
-                for job in jobs {
-                    BackgroundUploader.shared.enqueue(job.file, request: client.uploadRequest(job.path, modified: job.date),
-                                                      asset: job.key, store: storeKey)
-                    queued += 1
+                let jobs = try await prepare(asset, client, format, &made, keep: !direct)
+                if direct {
+                    defer { for j in jobs { try? FileManager.default.removeItem(at: j.file.deletingLastPathComponent()) } }
+                    for job in jobs {
+                        sending = job
+                        try await client.upload(job.file, to: job.path, modified: job.date)
+                        uploaded.insert(job.key)
+                        sent += 1
+                    }
+                    if !needsWork(asset) { unskip(asset.localIdentifier) }
+                    handled += 1
+                    if handled % 10 == 0 { save() }
+                } else {
+                    for job in jobs {
+                        BackgroundUploader.shared.enqueue(job.file, request: client.uploadRequest(job.path, modified: job.date),
+                                                          asset: job.key, store: storeKey)
+                        queued += 1
+                    }
                 }
             } catch {
+                if Task.isCancelled { left = list.count - i; break }
                 if let why = skipReason(error) {
-                    skip(Skip(id: asset.localIdentifier, name: Self.original(asset)?.originalFilename ?? "Photo",
-                              size: 0, reason: why.0, tooLarge: why.1))
+                    skip(Skip(id: asset.localIdentifier, name: sending?.name ?? Self.original(asset)?.originalFilename ?? "Photo",
+                              size: sending?.size ?? 0, reason: why.1 ? Self.tooLargeText(account, client.base) : why.0,
+                              tooLarge: why.1, at: why.1 ? Self.addressKey(client.base) : nil))
                     continue
                 }
                 report(error)
+                stopped = error
+                left = list.count - i
                 break
             }
         }
         save()
         current = ""
         waiting = pendingBefore + queued
-        if queued > 0 {
+        if sent + queued > 0 {
             lastRun = Date()
             UserDefaults.standard.set(lastRun, forKey: "backup.last")
         }
-        return queued > 0 ? .queued(queued) : .nothingNew
+        if !Task.isCancelled { await refreshCounts() }      // not when iOS is ending the run
+        if let stopped, sent + queued == 0 { return .failed(stopped.localizedDescription) }
+        return sent + queued + left > 0 ? .sent(sent, queued: queued, left: left) : .nothingNew
     }
 
     private struct Job { let file: URL; let path: [String]; let date: Date; let key: String; let name: String; let size: Int64 }
@@ -499,14 +563,16 @@ final class PhotoBackup: ObservableObject {
         let size = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber)?.int64Value
         var target = dir + [name]
         do {
-            let existing = try await client.size(of: target)
+            // a name given to another photo in this backup counts as taken by a different file
+            var existing: Int64? = -1
+            if !reserved.contains(client.url(target).path) { existing = try await client.size(of: target) }
             if let there = existing {
                 let ext = (name as NSString).pathExtension
                 let base = (name as NSString).deletingPathExtension
                 let tag = String(asset.localIdentifier.prefix(8))
                 let other = dir + [ext.isEmpty ? "\(base)-\(tag)" : "\(base)-\(tag).\(ext)"]
                 var same = there == size
-                if !same {
+                if !same, !reserved.contains(client.url(other).path) {
                     let otherSize = try await client.size(of: other)
                     same = otherSize == size
                 }
@@ -521,6 +587,7 @@ final class PhotoBackup: ObservableObject {
             try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
             throw error
         }
+        reserved.insert(client.url(target).path)
         return Job(file: file, path: target, date: date, key: key, name: name, size: size ?? 0)
     }
 
@@ -601,4 +668,57 @@ final class BackgroundTime {
 
 extension PHAuthorizationStatus {
     var allowsReading: Bool { self == .authorized || self == .limited }
+}
+
+/// iOS 26 and later: a backup started in the app goes on when the app is left. iOS shows its
+/// progress (and lets the user stop it) until it is done.
+@available(iOS 26.0, *)
+@MainActor
+final class ContinuedBackup {
+    static let prefix = "io.github.claudeailab.talon.continued"
+    private var task: BGContinuedProcessingTask?
+    private var done = 0
+    private var total = 0
+    private var ended = false
+
+    /// nil when iOS does not take it now (the backup then goes on as on earlier iOS versions)
+    static func begin(total: Int, onExpire: @escaping @MainActor () -> Void) -> ContinuedBackup? {
+        let c = ContinuedBackup()
+        c.total = total
+        // a new name for every backup: iOS ends the app when one is registered twice
+        let id = prefix + "." + UUID().uuidString
+        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { t in
+            MainActor.assumeIsolated {
+                guard let t = t as? BGContinuedProcessingTask, !c.ended else { t.setTaskCompleted(success: true); return }
+                c.task = t
+                t.expirationHandler = { Task { @MainActor in onExpire() } }
+                c.show()
+            }
+        }
+        guard registered else { return nil }
+        let r = BGContinuedProcessingTaskRequest(identifier: id, title: "Photo backup", subtitle: "Sending new photos to your NAS")
+        r.strategy = .fail
+        do { try BGTaskScheduler.shared.submit(r) } catch { return nil }
+        return c
+    }
+
+    func update(done: Int, total: Int) {
+        self.done = done
+        self.total = total
+        show()
+    }
+
+    private func show() {
+        guard let task else { return }
+        task.progress.totalUnitCount = Int64(max(total, 1))
+        task.progress.completedUnitCount = Int64(min(done, max(total, 1)))
+        task.updateTitle("Photo backup", subtitle: "\(done) of \(total) sent to your NAS")
+    }
+
+    func end(success: Bool) {
+        guard !ended else { return }
+        ended = true
+        task?.setTaskCompleted(success: success)
+        task = nil
+    }
 }

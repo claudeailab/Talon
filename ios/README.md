@@ -66,18 +66,21 @@ Management** the first time.
 
 ## Backing up without opening the app
 
-With **Back up automatically** on:
+With **Backup Automatically** on:
 - the app sends new photos each time it opens;
+- a backup started in the app goes on after you leave it (iOS 26 and later, with its
+  progress shown by iOS; earlier versions hand what is left to iOS);
 - iOS wakes the app in the background now and then, usually at night while the iPhone
-  charges, to queue new photos; iOS then uploads them by itself, also with the app closed.
+  charges, and the app sends the new photos itself while iOS lets it run.
 
-For a fixed moment, use the **Shortcuts** app: **Automation → New → Charger is connected**
-(or a time of day, arriving home…) **→ Run immediately → Backup Photos (Talon)**. Each run
-queues the new photos and iOS uploads them in the background.
+**Photos → Background backups** lists every background run: when it happened and what it
+sent. For a moment you choose, the Shortcuts app has the action **Backup Photos with Talon**
+(e.g. in an automation when the iPhone starts charging).
 
 iOS decides when background work runs: not in Low Power Mode, not after the app was
 swiped away in the app switcher (open it once again), and only with Background App
-Refresh on for Talon. A sign-in page in front of the NAS can pause it (see below).
+Refresh on for Talon (the Photos tab says so when it is off). A sign-in page in front of
+the NAS can pause it (see below).
 
 ## Behind a sign-in page
 

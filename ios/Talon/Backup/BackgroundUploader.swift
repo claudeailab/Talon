@@ -28,6 +28,23 @@ final class BackgroundUploader: NSObject, URLSessionTaskDelegate, URLSessionData
         task.resume()
     }
 
+    /// Where on the NAS iOS is still uploading to (URL paths).
+    func pendingPaths() async -> Set<String> {
+        let tasks = await session.allTasks
+        return Set(tasks.compactMap { $0.originalRequest?.url?.path })
+    }
+
+    /// Stops the uploads iOS has not finished (sign-out: they would go on with the old sign-in).
+    func cancelAll() {
+        session.getAllTasks { tasks in
+            for t in tasks {
+                t.cancel()
+                let parts = t.taskDescription?.components(separatedBy: "\n") ?? []
+                if parts.count == 3 { try? FileManager.default.removeItem(at: URL(fileURLWithPath: parts[2]).deletingLastPathComponent()) }
+            }
+        }
+    }
+
     /// The photos iOS is still uploading (their keys, see PhotoBackup).
     func pendingAssets() async -> Set<String> {
         let tasks = await session.allTasks
@@ -88,8 +105,8 @@ final class BackgroundUploader: NSObject, URLSessionTaskDelegate, URLSessionData
     }
 }
 
-/// iOS wakes the app now and then in the background, typically at night while the iPhone
-/// charges, to hand new photos to BackgroundUploader.
+/// iOS wakes the app now and then in the background while the iPhone charges (usually at
+/// night) to back up new photos.
 enum BackgroundBackup {
     static let identifier = "io.github.claudeailab.talon.backup"
 
@@ -111,8 +128,10 @@ enum BackgroundBackup {
 
     private static func handle(_ task: BGProcessingTask) {
         schedule()
+        // sends the photos itself until iOS ends the run (uploads handed to iOS from the
+        // background wait until iOS sees fit, often for hours)
         let work = Task { @MainActor in
-            _ = await PhotoBackup.shared.queueNewPhotos(until: Date().addingTimeInterval(8 * 60))
+            _ = await PhotoBackup.shared.backUpInBackground(sendUntil: .distantFuture, queueUntil: .distantFuture, source: .charging)
             Notifier.postSummary()
             task.setTaskCompleted(success: true)
         }
