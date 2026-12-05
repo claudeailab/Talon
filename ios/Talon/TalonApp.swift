@@ -28,6 +28,7 @@ struct RootView: View {
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var backup: PhotoBackup
     @Environment(\.scenePhase) private var phase
+    @AppStorage(Onboarding.key) private var onboarded = false
 
     var body: some View {
         if let client = session.client {
@@ -69,6 +70,8 @@ struct RootView: View {
                     if backup.automatic, !backup.folder.isEmpty { BackgroundBackup.schedule() }
                 }
             }
+        } else if !onboarded {
+            OnboardingView { withAnimation { onboarded = true } }
         } else {
             NavigationStack { ConnectView() }
         }
