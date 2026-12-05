@@ -11,6 +11,24 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
+/**
+ * The Talon version this page was loaded with. When the NAS answers with another one, an
+ * update was installed while the page stayed open (another tab, another computer): the
+ * page reloads, so it never goes on showing the old screens. Once per version, so a page
+ * that somehow still gets the old files cannot reload in a loop.
+ */
+let pageVersion: string | null = null;
+function noteVersion(v: string | null) {
+  if (!v) return;
+  if (pageVersion === null) {
+    pageVersion = v;
+    return;
+  }
+  if (v === pageVersion || sessionStorage.getItem("talon-reloaded-for") === v) return;
+  sessionStorage.setItem("talon-reloaded-for", v);
+  location.reload();
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -27,6 +45,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     // network error: the NAS is restarting or unreachable
     throw new ApiError(0, "Cannot reach the NAS");
   }
+  noteVersion(res.headers.get("X-Talon-Version"));
   if (res.status === 401 && !url.endsWith("/auth/login")) onUnauthorized();
   const text = await res.text();
   let data: any = null;

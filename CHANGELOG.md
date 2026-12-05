@@ -1,3 +1,6 @@
+## 1.0.251
+- Open Talon pages reload by themselves after an update, so they never keep showing the old screens
+
 ## 1.0.250
 - Dashboard: cards no longer overlap or spill out after Auto arrange or resizing the window
 

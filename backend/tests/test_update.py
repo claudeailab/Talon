@@ -72,7 +72,9 @@ def test_demo_update_flow(client):
         time.sleep(0.1)
     assert saw_restart
     assert client.get("/api/update/status").json()["state"] == "success"
-    assert client.get("/api/auth/me").json()["version"] == "1.1.0"   # session survived
+    me = client.get("/api/auth/me")
+    assert me.json()["version"] == "1.1.0"   # session survived
+    assert me.headers["X-Talon-Version"] == "1.1.0"   # open pages see the new version and reload
 
 
 def test_update_check_interval(client):

@@ -254,6 +254,8 @@ def create_app(cfg, platform) -> FastAPI:
         resp.headers["Referrer-Policy"] = "same-origin"
         if request.url.path.startswith("/api/"):
             resp.headers["Cache-Control"] = "no-store"
+            # the web page reloads itself when this changes (an update installed meanwhile)
+            resp.headers["X-Talon-Version"] = str(updater.current)
         return resp
 
     # Over plain HTTP the session uses another cookie name: a browser does not let
