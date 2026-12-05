@@ -165,14 +165,10 @@ def test_catch_up_after_the_nas_was_off(client):
     assert not nas.backup.daily_due(task(), at(5, 30, day=2))
     nas.coord.save_rules({"catch_up": True}, "admin")
     # a new time counts from the change: moving it during the day does not start it at once
-    real = time.time
-    time.time = lambda: at(14, day=2)
-    try:
-        nas.backup.update(t["id"], {"time": "05:00"}, "admin")
-    finally:
-        time.time = real
-    assert not nas.backup.daily_due(task(), at(14, 1, day=2))
-    assert nas.backup.daily_due(task(), at(5, day=3))
+    nas.backup.update(t["id"], {"time": "05:00"}, "admin")
+    now = time.time()
+    assert not nas.backup.daily_due(task(), now + 60)
+    assert nas.backup.daily_due(task(), co.occurrences("05:00", now + 120, now + 2 * 86400)[0])
     # the virus scan the same way
     av = nas.antivirus
     av.settings = lambda: {"schedule": "daily", "time": "02:30", "weekday": 6, "volumes": []}
