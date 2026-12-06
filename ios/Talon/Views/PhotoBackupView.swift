@@ -381,28 +381,25 @@ struct SkippedView: View {
     }
 }
 
-/// What the backups without the app open did, newest first (BackgroundLog).
+/// What the backups without the app open did, one line per night or day, newest first (BackgroundLog).
 struct BackgroundLogView: View {
     @State private var entries = BackgroundLog.load()
 
     var body: some View {
         List {
             Section {
-                ForEach(entries) { e in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(e.source.title).font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text(e.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text(e.text).font(.caption).foregroundStyle(.secondary)
+                ForEach(BackgroundLog.stretches(entries)) { st in
+                    NavigationLink {
+                        StretchView(stretch: st)
+                    } label: {
+                        StretchRow(stretch: st)
                     }
                 }
                 if entries.isEmpty {
                     Text("None yet").foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("iOS decides when Talon may run in the background: usually while the iPhone charges, mostly at night, and not in Low Power Mode or after Talon was swiped away in the app switcher. A backup you start in Talon goes on after you leave the app.")
+                Text("One line per night or day; tap one to see each run. Kept for \(BackgroundLog.keepDays) days on this iPhone. iOS decides when Talon may run in the background: usually while the iPhone charges, mostly at night, and not in Low Power Mode or after Talon was swiped away in the app switcher. A backup you start in Talon goes on after you leave the app.")
             }
             Section {
                 ShortcutsLink()
@@ -417,5 +414,109 @@ struct BackgroundLogView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             entries = BackgroundLog.load()
         }
+    }
+}
+
+/// One night or day of background backups: what was sent, what is left, how it ran.
+private struct StretchRow: View {
+    let stretch: BackgroundLog.Stretch
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(stretch.title).font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(stretch.times).font(.caption).foregroundStyle(.secondary)
+            }
+            summary.font(.caption)
+            Text("\(stretch.source.title) · \(stretch.runs.count == 1 ? "1 run" : "\(stretch.runs.count) runs")")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    private var summary: Text {
+        let st = stretch
+        if let p = st.problem { return Text(p.text).foregroundColor(.orange) }
+        guard st.counted else { return Text(st.runs[0].text).foregroundColor(.secondary) }
+        if st.sent + st.queued == 0 {
+            return Text(st.left == 0 ? "Everything is backed up" : "Nothing new sent").foregroundColor(.secondary)
+        }
+        var t = Text("\(st.sent) backed up").foregroundColor(.green)
+        if st.queued > 0 { t = t + Text(" · \(st.queued) by iOS").foregroundColor(.secondary) }
+        if let left = st.left, left > 0 { t = t + Text(" · \(left) left").foregroundColor(.secondary) }
+        return t
+    }
+}
+
+/// A night or day opened: the totals, and each run.
+private struct StretchView: View {
+    let stretch: BackgroundLog.Stretch
+
+    var body: some View {
+        let st = stretch
+        List {
+            if st.counted {
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(st.sent)").font(.largeTitle.bold()).monospacedDigit()
+                            Text("backed up").foregroundStyle(.secondary)
+                        }
+                        Text("\(st.source.title), \(st.times)").font(.subheadline).foregroundStyle(.secondary)
+                        if let left = st.left, let lib = st.library, lib > 0 {
+                            ProgressView(value: Double(max(0, lib - left)), total: Double(lib))
+                        }
+                        HStack(spacing: 8) {
+                            tile("\(st.runs.count)", st.runs.count == 1 ? "Run" : "Runs")
+                            tile("\(st.queued)", "By iOS")
+                            tile(st.left.map { "\($0)" } ?? "–", "Left")
+                        }
+                        if let n = st.toGo {
+                            Text("At this pace, about \(n) more \(st.isNight ? (n == 1 ? "night" : "nights") : (n == 1 ? "day" : "days")).")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            Section {
+                ForEach(st.runs) { r in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(r.date.formatted(date: .omitted, time: .shortened)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        Spacer(minLength: 12)
+                        run(r)
+                    }
+                }
+            } header: {
+                Text("Runs")
+            } footer: {
+                Text("\u{201C}by iOS\u{201D}: handed to iOS, which finishes sending them after the run. \u{201C}Left\u{201D}: not on the NAS yet, including what iOS is still sending.")
+            }
+        }
+        .navigationTitle(st.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private func run(_ r: BackgroundLog.Entry) -> some View {
+        if let sent = r.sent {
+            let queued = r.queued ?? 0
+            Text(queued > 0 ? "\(sent) + \(queued) by iOS" : "\(sent)")
+                .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+        } else {
+            Text(r.text).font(.caption)
+                .foregroundStyle(r.failed == true ? Color.orange : Color.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func tile(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
     }
 }

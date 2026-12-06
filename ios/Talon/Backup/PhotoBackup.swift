@@ -445,12 +445,33 @@ final class PhotoBackup: ObservableObject {
     /// closed. Called by iOS in the background (while charging), by the Shortcuts action and
     /// when the app is left during a backup (iOS 16-25); stops when cancelled.
     func backUpInBackground(sendUntil: Date, queueUntil: Date, force: Bool = false, source: BackgroundLog.Source) async -> QueueResult {
+        tally = nil
         let result = await backUpInBackground(sendUntil: sendUntil, queueUntil: queueUntil, force: force)
-        BackgroundLog.add(source, Self.text(result))
+        var entry = BackgroundLog.Entry(date: Date(), source: source, text: Self.text(result))
+        switch result {
+        case let .sent(sent, queued, _):
+            entry.sent = sent
+            entry.queued = queued
+            entry.left = tally?.left
+            entry.library = tally?.library
+        case .nothingNew:
+            entry.sent = 0
+            entry.queued = 0
+            entry.left = 0
+        case .failed:
+            entry.failed = true
+        default:
+            break
+        }
+        BackgroundLog.add(entry)
         // for the notification when iOS ran it (a Shortcut says it itself)
         if source == .charging, case let .sent(n, _, _) = result, n > 0 { Notifier.countUploads(n) }
         return result
     }
+
+    /// After a run without the app's screens: what is not on the NAS yet (also what iOS is
+    /// still uploading, so the number only goes down) and how many the library has.
+    private var tally: (left: Int, library: Int)?
 
     private func backUpInBackground(sendUntil: Date, queueUntil: Date, force: Bool) async -> QueueResult {
         guard force || automatic else { return .off }
@@ -523,7 +544,15 @@ final class PhotoBackup: ObservableObject {
         }
         if !Task.isCancelled { await refreshCounts() }      // not when iOS is ending the run
         if let stopped, sent + queued == 0 { return .failed(stopped.localizedDescription) }
-        return sent + queued + left > 0 ? .sent(sent, queued: queued, left: left) : .nothingNew
+        // "left": everything not on the NAS yet, also what iOS is still uploading; the files
+        // this run did not reach alone would go up whenever iOS gives some back
+        var remaining = left + waiting
+        if !Task.isCancelled {
+            let all = assets()
+            remaining = all.filter { needsWork($0) }.count
+            tally = (remaining, all.count)
+        }
+        return sent + queued + left > 0 ? .sent(sent, queued: queued, left: remaining) : .nothingNew
     }
 
     private struct Job { let file: URL; let path: [String]; let date: Date; let key: String; let name: String; let size: Int64 }

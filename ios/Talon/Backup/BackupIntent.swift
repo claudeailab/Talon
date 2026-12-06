@@ -38,7 +38,7 @@ extension PhotoBackup {
             var parts: [String] = []
             if sent > 0 { parts.append(sent == 1 ? "Backed up 1 new file." : "Backed up \(sent) new files.") }
             if queued > 0 { parts.append(queued == 1 ? "1 more is uploaded by iOS in the background." : "\(queued) more are uploaded by iOS in the background.") }
-            if left > 0 { parts.append(left == 1 ? "1 is left for the next backup." : "\(left) are left for the next backup.") }
+            if left > 0 { parts.append(left == 1 ? "1 is not on the NAS yet." : "\(left) are not on the NAS yet.") }
             if let p = PhotoBackup.shared.problem { parts.append("\(p.title): \(p.text)") }
             return parts.joined(separator: " ")
         case .nothingNew:
