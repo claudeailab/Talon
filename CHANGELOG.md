@@ -1,3 +1,6 @@
+## 1.0.258
+- Talon updates show about how long is left, measured on your NAS, instead of a percentage that stopped at 88%
+
 ## 1.0.257
 - A phone upload that stops sending data is ended after 3 minutes, and Phone uploads no longer shows it as uploading
 

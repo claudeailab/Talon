@@ -284,6 +284,10 @@ export interface UpdateStatus {
   finished?: number;
   error?: string;
   log?: string[];
+  /** when each step began (server clock) */
+  times?: Partial<Record<string, number>>;
+  /** seconds each step usually takes on this NAS (from the last updates); null the first time */
+  expect?: Record<"download" | "backup" | "install" | "restart", number> | null;
 }
 
 export interface UpdateInfo {

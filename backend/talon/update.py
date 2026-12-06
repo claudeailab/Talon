@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import statistics
 import ssl
 import threading
 import time
@@ -23,6 +24,9 @@ from .util import TIME_RE, UserError, daily_window, read_file, run, write_atomic
 CHECK_INTERVAL = 6 * 3600                 # default; changeable under Updates → Settings
 INTERVAL_CHOICES = (0, 1, 6, 12, 24, 168)   # hours; 0 = only when "Check now" is clicked
 HEARTBEAT_TIMEOUT = 180
+# the steps of an update in order, and how many finished updates are kept to know how long they take here
+STEP_ORDER = ["download", "backup", "install", "restart"]
+TIMINGS_KEPT = 3
 AUTO_TIME = "03:00"                        # automatic installs start at this time (changeable)
 USER_AGENT = f"Talon-NAS/{__version__}"
 
@@ -400,6 +404,26 @@ class Updater:
     def running(self) -> bool:
         return self.status().get("state") == "running"
 
+    # ------------------------------------------------------------ how long updates take here
+    def _remember(self, prev: dict) -> None:
+        """Keeps how long each step of a finished update took (the last few), once."""
+        t = prev.get("times") or {}
+        if prev.get("state") != "success" or not all(isinstance(t.get(k), (int, float)) for k in STEP_ORDER + ["done"]):
+            return
+        took = {k: max(0.0, t[nxt] - t[k]) for k, nxt in zip(STEP_ORDER, STEP_ORDER[1:] + ["done"])}
+
+        def add(d):
+            runs = [r for r in d.get("update_timings", []) if r.get("at") != t["done"]]
+            d["update_timings"] = ([{"at": t["done"], **took}] + runs)[:TIMINGS_KEPT]
+        self.state.update(add)
+
+    def expected(self) -> Optional[dict]:
+        """Seconds each step usually takes on this NAS (the median of the last updates), or None."""
+        runs = self.state.get("update_timings") or []
+        if not runs:
+            return None
+        return {k: round(statistics.median(r[k] for r in runs), 1) for k in STEP_ORDER}
+
     # ------------------------------------------------------------ install
     def start(self, user: str) -> dict:
         with self._lock:
@@ -414,9 +438,11 @@ class Updater:
             if not os.path.isdir("/run/systemd/system") or not shutil.which("systemd-run"):
                 raise UserError("Updating from the web interface requires systemd")
             tag = (self.state.get("update_check") or {}).get("tag")
+            self._remember(self.status())
             initial = {"state": "running", "step": "starting", "from": self.current,
                        "target": info["latest"], "user": user, "started": time.time(),
-                       "heartbeat": time.time(), "log": [f"Update to {tag} requested by {user}"]}
+                       "heartbeat": time.time(), "log": [f"Update to {tag} requested by {user}"],
+                       "times": {"starting": time.time()}, "expect": self.expected()}
             write_atomic(self.cfg.update_status_file, json.dumps(initial), 0o600)
             python = os.path.join(self.cfg.prefix, "venv", "bin", "python")
             unit = f"talon-update-{int(time.time())}"
@@ -470,9 +496,11 @@ class DemoUpdater(Updater):
         if not info["available"]:
             raise UserError("No update available")
         target = info["latest"]
+        self._remember(self._status)
         self._status = {"state": "running", "step": "download", "from": self.current,
                         "target": target, "user": user, "started": time.time(),
-                        "heartbeat": time.time(), "log": ["Downloading release…"]}
+                        "heartbeat": time.time(), "log": ["Downloading release…"],
+                        "times": {}, "expect": self.expected()}
 
         def sim():
             for step, msg, secs in [("download", "Verifying release archive", 2),
@@ -480,12 +508,14 @@ class DemoUpdater(Updater):
                                     ("install", "Installing Talon " + target, 3),
                                     ("restart", "Restarting Talon service", 0)]:
                 self._status.update(step=step, heartbeat=time.time())
+                self._status["times"][step] = time.time()
                 self._status["log"].append(msg)
                 time.sleep(secs)
             self.restarting_until = time.time() + 5
             time.sleep(5)
             self.current = target
             self._status.update(state="success", step="done", finished=time.time())
+            self._status["times"]["done"] = self._status["finished"]
             self._status["log"].append(f"Talon {target} is running")
 
         threading.Thread(target=sim, daemon=True).start()

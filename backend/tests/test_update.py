@@ -246,3 +246,26 @@ def test_release_feed_without_the_api(monkeypatch):
     cl = update.fetch_changelog("o/r", known={"1.0.6": 1000.0})
     assert [v["version"] for v in cl] == ["1.0.9", "1.0.8", "1.0.6"]
     assert not any("api.github.com" in u for u in asked)
+
+
+def test_how_long_updates_take_here(tmp_path):
+    """The update screen counts down from how long the steps took on this NAS before."""
+    from talon.config import Config
+    from talon.state import State
+    cfg = Config(state_file=str(tmp_path / "s.json"), update_status_file=str(tmp_path / "u.json"))
+    u = update.Updater(cfg, State(cfg.state_file))
+    assert u.expected() is None                                   # the first update: no guess
+    # the updater writes when each step began
+    st = updater.Status(str(tmp_path / "w.json"))
+    st.step("download", "x")
+    assert set(st.data["times"]) == {"download"}
+    for n, (a, b, c, d, e) in enumerate([(0, 4, 6, 30, 40), (0, 6, 8, 40, 52), (0, 5, 7, 300, 310)]):
+        t0 = 1000.0 * (n + 1)
+        u._remember({"state": "success", "times": {"download": t0 + a, "backup": t0 + b, "install": t0 + c,
+                                                   "restart": t0 + d, "done": t0 + e}})
+    u._remember({"state": "success", "times": {"download": 3000.0, "backup": 3005.0, "install": 3007.0,
+                                               "restart": 3300.0, "done": 3310.0}})   # the same one again: once
+    assert len(u.state.get("update_timings")) == 3
+    assert u.expected() == {"download": 5, "backup": 2, "install": 32, "restart": 10}   # the median: one slow run doesn't count much
+    u._remember({"state": "failed", "times": {}})
+    assert len(u.state.get("update_timings")) == 3

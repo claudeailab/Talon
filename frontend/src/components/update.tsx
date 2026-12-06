@@ -6,7 +6,7 @@ import { cx } from "../lib/format";
 import { useFollow } from "../lib/hooks";
 import type { UpdateStatus } from "../lib/types";
 import { Button } from "./ui";
-import { clock, Halo, useEasedProgress } from "./halo";
+import { clock, Halo } from "./halo";
 
 const STEPS: { id: string; label: string; doing: string }[] = [
   { id: "download", label: "Download", doing: "Downloading the update" },
@@ -14,9 +14,47 @@ const STEPS: { id: string; label: string; doing: string }[] = [
   { id: "install", label: "Install", doing: "Installing the update" },
   { id: "restart", label: "Restart", doing: "Restarting Talon" },
 ];
-/* where each step starts on the ring (%), and how fast the ring eases within it (s) */
-const START = [0, 20, 32, 88, 100];
-const PACE = [6, 4, 35, 8];
+
+/**
+ * How far the update is, from how long each step took on this NAS the last times
+ * (status.expect): the ring follows the clock and a step that takes longer than usual
+ * holds at its end instead of running ahead. Without that (the first update) there is no
+ * number: the ring turns and the steps are counted.
+ */
+function timeLeft(st: UpdateStatus, idx: number, now: number, finished: boolean, seenAt: number) {
+  const ex = st.expect;
+  if (!ex) return null;
+  const ids = STEPS.map((s) => s.id as keyof typeof ex);
+  const total = ids.reduce((n, k) => n + (ex[k] || 0), 0);
+  if (total <= 0) return null;
+  if (finished) return { pct: 100, left: 0, late: false, within: 1 };
+  // the NAS's own time, or (while it restarts and cannot say) when this page saw the step begin
+  const begun = st.times?.[ids[idx]] ?? seenAt;
+  const spent = Math.max(0, now - begun);
+  const cur = ex[ids[idx]] || 0;
+  const before = ids.slice(0, idx).reduce((n, k) => n + (ex[k] || 0), 0);
+  const late = spent > cur;
+  const doneSecs = before + Math.min(spent, cur * 0.97);
+  return { pct: Math.min(99, (doneSecs / total) * 100), left: Math.max(0, total - before - spent), late, within: cur > 0 ? Math.min(0.95, spent / cur) : 0.95 };
+}
+
+/** "About 15 s left", "About 2 min left" */
+function leftText(s: number) {
+  if (s < 5) return "Almost done";
+  if (s < 60) return `About ${Math.ceil(s / 5) * 5} s left`;
+  return `About ${Math.round(s / 60)} min left`;
+}
+
+/** Re-renders every half second while active. */
+function useNow(active: boolean) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now() / 1000), 500);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
 
 /**
  * The halo shown while an update runs: the Talon logo in a ring that fills up, one
@@ -73,15 +111,19 @@ export function UpdateOverlay() {
 
   const failed = st?.state === "failed";
   const idx = !st ? 0 : offline || st.step === "restart" || st.step === "done" ? 3 : Math.max(0, STEPS.findIndex((s) => s.id === st.step));
-  const { pct, within, now } = useEasedProgress(idx, START, PACE, done, watching && !done && !failed);
+  const now = useNow(watching && !done && !failed);
+  const seen = useRef<Record<number, number>>({});
+  if (seen.current[idx] == null) seen.current[idx] = now;
 
   if (!watching || !st) return null;
-  const elapsed = st.started ? Math.max(0, now / 1000 - st.started) : null;
+  const elapsed = st.started ? Math.max(0, now - st.started) : null;
+  const est = timeLeft(st, idx, now, done, seen.current[idx]);
+  const pct = failed ? 100 : est ? est.pct : done ? 100 : null;
   return (
     <Halo
       tone={failed ? "failed" : done ? "done" : "run"}
       pct={pct}
-      label={failed ? "ROLLED BACK" : `${Math.round(pct)}%`}
+      label={failed ? "ROLLED BACK" : done ? "DONE" : est ? (est.late ? "TAKING A LITTLE LONGER" : leftText(est.left).toUpperCase()) : `STEP ${idx + 1} OF ${STEPS.length}`}
       title={failed ? "The update didn't finish" : done ? `Talon ${st.target} is installed` : STEPS[idx].doing}
       subtitle={
         failed ? (
@@ -99,8 +141,11 @@ export function UpdateOverlay() {
       }
       steps={failed ? undefined : STEPS.map((s) => s.label)}
       step={idx}
-      within={within}
+      within={done ? 1 : est ? est.within : 0}
     >
+      {!failed && !done && est && (
+        <div className="relative mt-4 max-w-xs text-xs text-indigo-200/60">Based on how long the last updates took on this NAS.</div>
+      )}
       {failed && st.error && (
         <div className="relative mt-6 w-full max-w-md rounded-2xl bg-rose-500/10 px-4 py-3 text-left text-[13px] text-rose-200 ring-1 ring-rose-400/25">{st.error}</div>
       )}

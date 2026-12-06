@@ -51,6 +51,8 @@ class Status:
 
     def step(self, step: str, msg: str) -> None:
         self.data["step"] = step
+        # when each step began: the next update's screen shows the time left from these
+        self.data.setdefault("times", {})[step] = time.time()
         self.log(msg)
 
     def log(self, line: str) -> None:
@@ -186,6 +188,7 @@ def main(argv=None) -> int:
             raise RuntimeError("the new version did not start in time")
 
         st.data.update(state="success", step="done", finished=time.time())
+        st.data.setdefault("times", {})["done"] = st.data["finished"]
         st.log(f"Talon {target} is running")
         shutil.rmtree(WORK, ignore_errors=True)
         return 0
