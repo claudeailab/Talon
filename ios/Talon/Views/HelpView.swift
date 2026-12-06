@@ -30,6 +30,8 @@ struct HelpView: View {
         ("Files", [
             Topic(title: "Recently deleted",
                   text: "When a shared folder's recycle bin is on, deleted files are kept for 30 days. Tap the bin at the top of Files to restore them or delete them for good."),
+            Topic(title: "Duplicates",
+                  text: "Settings → Advanced → Find duplicates searches the folder that is yours alone for files stored more than once. Talon suggests which copy to keep; tap another to keep that one instead. Nothing changes until you move the copies, and they go to Recently deleted, with Undo. Shared folders are never searched or changed. The section shows when you have a folder of your own."),
             Topic(title: "Searching your files",
                   text: "Pull down a folder to show the search bar. It finds files and folders by name in that folder and everything inside it; on the first screen, in everything you may open."),
             Topic(title: "Sorting",

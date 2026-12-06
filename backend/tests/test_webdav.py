@@ -227,3 +227,68 @@ def test_same_nas_id_on_every_answer(client):
     assert client.request("PROPFIND", "/dav/", headers=_auth()).headers["X-Talon-Id"] == nid
     assert client.request("PROPFIND", "/dav/", headers=_auth(pw="wrong")).headers["X-Talon-Id"] == nid
     assert client.app.state.nas.state.get("nas_id") == nid
+
+
+def test_duplicates_in_the_users_own_folder_from_the_app(client):
+    import time
+    client.post("/api/services/webdav/enable")
+    for n in ("zoe", "max"):
+        assert client.post("/api/users", json={"name": n, "password": "longenough1"}).status_code == 200
+    assert client.post("/api/shares", json={"name": "Zoe", "volume": "tank", "users": {"zoe": "rw"}, "groups": {}}).status_code == 200
+    assert client.post("/api/shares", json={"name": "Family", "volume": "tank", "users": {"zoe": "rw", "max": "rw"},
+                                            "groups": {}}).status_code == 200
+    z, m = _auth("zoe", "longenough1"), _auth("max", "longenough1")
+    for p in ("Zoe/a.jpg", "Zoe/Downloads/a (1).jpg", "Family/a.jpg", "Family/b.txt", "Zoe/b.txt"):
+        if p.count("/") == 2:
+            client.request("MKCOL", "/dav/" + p.rsplit("/", 1)[0], headers=z)
+        body = b"photo" * 100 if "a" in p.rsplit("/", 1)[1][:1] else b"text"
+        assert client.put("/dav/" + p, content=body, headers=z).status_code == 201
+
+    def wait(h):
+        end = time.time() + 20
+        while time.time() < end:
+            d = client.get("/dav/?duplicates=info", headers=h).json()
+            if d["progress"]["state"] not in ("scanning", "fixing"):
+                return d
+            time.sleep(0.05)
+        raise AssertionError("timeout")
+
+    # only zoe's own folder: the copies in Family (shared with max) are not searched
+    d = client.get("/dav/?duplicates=info", headers=z).json()
+    assert [f["share"] for f in d["folders"]] == ["Zoe"] and d["result"] is None
+    assert client.post("/dav/?duplicates=scan", json={}, headers=z).status_code == 200
+    d = wait(z)
+    assert d["progress"]["state"] == "done"
+    paths = sorted(f["path"] for g in d["result"]["groups"] for f in g["files"])
+    assert paths == ["Zoe/Downloads/a (1).jpg", "Zoe/a.jpg"]
+    # max has no folder of their own, and sees nothing of zoe's
+    assert client.get("/dav/?duplicates=info", headers=m).json()["folders"] == []
+    assert client.post("/dav/?duplicates=scan", json={}, headers=m).status_code == 400
+    assert client.get("/dav/?duplicates=info", headers=m).json()["result"] is None
+    # the administrator's page keeps its own search apart
+    assert client.get("/api/duplicates", params={"user": "zoe"}).json()["result"] is None
+    # the fix: the copy goes to Recently deleted in the app, and Undo brings it back
+    g = d["result"]["groups"][0]
+    assert g["files"][g["keep"]]["path"] == "Zoe/a.jpg"
+    r = client.post("/dav/?duplicates=apply", json={"scan": d["result"]["id"], "choices": [{"group": g["id"], "keep": g["keep"]}]},
+                    headers=z)
+    assert r.status_code == 200, r.text
+    d = wait(z)
+    assert d["progress"]["moved"] == 1 and d["result"]["groups"] == []
+    items = client.get("/dav/?recycle=list", headers=z).json()["items"]
+    assert [(i["name"], i["was_in"]) for i in items] == [("a (1).jpg", ["Zoe", "Downloads"])]
+    assert client.get("/dav/Zoe/Downloads/a (1).jpg", headers=z).status_code == 404
+    assert client.post("/dav/?duplicates=undo", json={"fix": d["fixes"][0]["id"]}, headers=z).json()["restored"] == 1
+    assert client.get("/dav/Zoe/Downloads/a (1).jpg", headers=z).status_code == 200
+    # once the folder is shared with someone else, nothing in it is changed any more
+    assert client.post("/dav/?duplicates=scan", json={}, headers=z).status_code == 200
+    d = wait(z)
+    g = d["result"]["groups"][0]
+    assert client.put("/api/users/max/shares", json={"shares": {"Zoe": "ro"}}).status_code == 200
+    assert client.get("/dav/?duplicates=info", headers=z).json()["folders"] == []
+    client.post("/dav/?duplicates=apply", json={"scan": d["result"]["id"], "choices": [{"group": g["id"], "keep": g["keep"]}]},
+                headers=z)
+    d = wait(z)
+    assert d["progress"]["moved"] == 0 and d["progress"]["skipped"] == 1
+    assert client.get("/dav/Zoe/Downloads/a (1).jpg", headers=z).status_code == 200
+    assert client.get("/dav/?duplicates=nope", headers=z).status_code == 405

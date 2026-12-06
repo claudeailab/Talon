@@ -321,6 +321,31 @@ final class DavClient: NSObject, URLSessionTaskDelegate {
         try ok(data, resp)
     }
 
+    // MARK: duplicates (in the user's own folder only; the NAS decides which folder that is)
+
+    /// The folder, a search running or its result, and the earlier fixes.
+    func duplicates() async throws -> Duplicates {
+        var r = request("GET", [], dir: true)
+        r.url = URL(string: r.url!.absoluteString + "?duplicates=info")
+        let (data, resp) = try await send(r)
+        if resp.statusCode == 405 || resp.statusCode == 404 { throw DavError.unreachable(Duplicates.oldNAS) }
+        try ok(data, resp)
+        guard let d = try? JSONDecoder().decode(Duplicates.self, from: data) else {
+            throw DavError.unreachable(Duplicates.oldNAS)
+        }
+        return d
+    }
+
+    /// scan, stop, apply (scan, choices) or undo (fix).
+    func duplicates(_ action: String, _ body: [String: Any] = [:]) async throws {
+        var r = request("POST", [], dir: true)
+        r.url = URL(string: r.url!.absoluteString + "?duplicates=" + action)
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await send(r)
+        try ok(data, resp)
+    }
+
     /// The size of a file on the NAS, or nil when there is none.
     func size(of path: [String]) async throws -> Int64? {
         let (data, resp) = try await send(request("HEAD", path))

@@ -48,7 +48,7 @@ targets:
     type: app-extension
     platform: iOS
     # the app's connection code, compiled in again: the extension runs on its own
-    sources: [TalonShare, Talon/Net/Account.swift, Talon/Net/DavClient.swift]
+    sources: [TalonShare, Talon/Net/Account.swift, Talon/Net/DavClient.swift, Talon/Net/Duplicates.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.claudeailab.talon.share
@@ -77,7 +77,7 @@ targets:
     type: app-extension
     platform: iOS
     # the app's connection code, compiled in again: the extension runs on its own
-    sources: [TalonFiles, Talon/Net/Account.swift, Talon/Net/DavClient.swift]
+    sources: [TalonFiles, Talon/Net/Account.swift, Talon/Net/DavClient.swift, Talon/Net/Duplicates.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.claudeailab.talon.files

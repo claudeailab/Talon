@@ -1,3 +1,6 @@
+## 1.0.256
+- Every user can find duplicates in their own folder from the iPhone app (Settings → Advanced); shared folders are never searched or changed
+
 ## 1.0.255
 - Talon updates in the web interface finish at 100% and reload, instead of stopping at 88%
 - Duplicates is listed below OneDrive in the menu

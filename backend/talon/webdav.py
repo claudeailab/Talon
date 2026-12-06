@@ -9,7 +9,8 @@ permissions. Deleted files go to the shared folder's recycle bin when it is on.
 
 The iPhone app also asks for picture previews (GET ?thumb=<size>), searches by name
 (GET <folder>/?search=<text>, JSON) and shows the recycle bin (/dav/?recycle=list,
-restore, delete: JSON; users see what they deleted themselves, administrators all).
+restore, delete: JSON; users see what they deleted themselves, administrators all) and finds
+duplicates in the user's own folder (/dav/?duplicates=info, scan, stop, apply, undo: JSON).
 
 Implements what clients use: OPTIONS, PROPFIND (depth 0 and 1), GET/HEAD (with
 ranges), PUT, DELETE, MKCOL, MOVE, COPY, PROPPATCH and LOCK/UNLOCK (advisory, for
@@ -36,7 +37,7 @@ from xml.etree import ElementTree as ET
 from starlette.requests import Request
 
 from . import thumbs
-from .util import real_ip, via_tunnel
+from .util import UserError, real_ip, via_tunnel
 from .restore import KEEP_DAYS, RECYCLE
 from .folderperms import has_default_acl
 from starlette.responses import FileResponse, JSONResponse, Response
@@ -50,6 +51,8 @@ VOLUME_PREFIX = "Volume "
 ORDER = {"none": 0, "ro": 1, "rw": 2}
 AUTH_CACHE_SECONDS = 300
 FAIL_LIMIT, FAIL_WINDOW = 10, 300
+# the app shows this many duplicate groups at a time (the biggest first)
+DUP_GROUPS = 300
 # a search stops after this many matches or seconds, so a huge volume cannot keep the NAS busy
 SEARCH_MAX, SEARCH_SECONDS = 200, 8
 # live view for administrators (Dashboard, Services → WebDAV → Connections): a user counts as
@@ -163,6 +166,8 @@ class WebDav:
             return await self._propfind(req, user, rel)
         if "recycle" in req.query_params and not rel:
             return await self._recycle(req, user, req.query_params.get("recycle", ""))
+        if "duplicates" in req.query_params and not rel:
+            return await self._duplicates(req, user, req.query_params.get("duplicates", ""))
         if m == "GET" and "search" in req.query_params:
             return await self._search(user, rel, req.query_params.get("search", ""))
         if m == "GET" and req.query_params.get("thumb"):
@@ -465,6 +470,40 @@ class WebDav:
             self.nas.state.log_activity(user, f"WebDAV: {what} {n} item{'s' if n != 1 else ''} from the recycle bin",
                                         "info", "files")
         return n
+
+    # ------------------------------------------------------------ duplicates (?duplicates=…)
+    async def _duplicates(self, req: Request, user: str, action: str) -> Response:
+        """Duplicates in the user's own folder (see dupes.py): only folders nobody else may
+        open are searched and changed, whoever asks. The same checks as on the web page."""
+        d = self.nas.duplicates
+        if action == "info" and req.method.upper() == "GET":
+            info = await _threaded(d.info, user, True)
+            res = info.get("result")
+            if res and len(res["groups"]) > DUP_GROUPS:           # the biggest first; the rest after a fix
+                res["more"] = len(res["groups"]) - DUP_GROUPS
+                res["groups"] = res["groups"][:DUP_GROUPS]
+            return JSONResponse(info)
+        if req.method.upper() != "POST" or action not in ("scan", "stop", "apply", "undo"):
+            raise DavError(405, "Method not allowed")
+        try:
+            body = json.loads((await req.body()) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
+            raise DavError(400, "Invalid request")
+        try:
+            if action == "scan":
+                return JSONResponse(await _threaded(d.scan, user, user, True))
+            if action == "stop":
+                if (d.progress.get("user") == user and d.progress.get("own")):
+                    d.stop()
+                return JSONResponse({"ok": True})
+            if action == "apply":
+                return JSONResponse(await _threaded(d.apply, user, str(body.get("scan") or ""),
+                                                    body.get("choices") or [], user, True))
+            return JSONResponse(await _threaded(d.undo, user, str(body.get("fix") or ""), user, True))
+        except UserError as e:
+            raise DavError(400, str(e))
 
     # ------------------------------------------------------------ search (?search=<text>)
     async def _search(self, user: str, parts: List[str], query: str) -> Response:

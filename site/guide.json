@@ -559,6 +559,18 @@
       "p": "Under **Fixes**, **Undo** puts all the copies of a fix back where they were. If a new file has the same name now, the copy comes back as \"name (restored)\" and nothing is overwritten. Copies stay in the recycle bin for 30 days."
      }
     ]
+   },
+   {
+    "id": "app",
+    "title": "In the iPhone app",
+    "blocks": [
+     {
+      "p": "Every user can find duplicates in the Talon iPhone app, under **Settings → Advanced**, but only in a shared folder that is theirs alone: they may change it and no other user may open it (administrators aside). Shared folders are never searched or changed from the app. A user without such a folder does not see the section."
+     },
+     {
+      "p": "The same checks apply as here. The extra copies go to that folder's recycle bin, so they show under **Recently deleted** in the app, and **Undo** puts them back. If the folder is shared with someone else before the copies are moved, nothing in it is changed. The app's search is kept apart from the one on this page."
+     }
+    ]
    }
   ]
  },

@@ -1,12 +1,34 @@
 import SwiftUI
 
-/// Settings → Advanced: app tokens for the service in front of the NAS, one per provider.
+/// Settings → Advanced: duplicates in the user's own folder, and app tokens for the service
+/// in front of the NAS, one per provider.
 struct AdvancedView: View {
     @EnvironmentObject private var session: Session
+    @Environment(\.dav) private var dav
     @State private var editing: SignInToken?
+    @State private var dupes: Duplicates?
 
     var body: some View {
         Form {
+            // only when the NAS knows a folder that is this user's alone (and is new enough)
+            if let d = dupes, !d.folders.isEmpty {
+                Section {
+                    NavigationLink {
+                        DuplicatesView()
+                    } label: {
+                        Text("Find duplicates in \(d.folderNames)")
+                    }
+                    if d.progress.state == "scanning" {
+                        LabeledContent("Last search", value: "Searching…")
+                    } else if let r = d.result {
+                        LabeledContent("Last search", value: DuplicatesView.date(r.at) + " · " + Self.found(d.extraCopies))
+                    }
+                } header: {
+                    Text("Duplicates")
+                } footer: {
+                    Text("Finds the same file stored more than once in \(d.folders.count == 1 ? "your folder" : "your folders") \(d.folderNames). Only what is yours alone is searched; shared folders are never searched or changed.")
+                }
+            }
             Section {
                 ForEach(session.tokens) { t in
                     Button { editing = t } label: {
@@ -35,6 +57,8 @@ struct AdvancedView: View {
         }
         .navigationTitle("Advanced")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: dav.map { ObjectIdentifier($0) }) { await loadDupes() }
+        .onAppear { Task { await loadDupes() } }            // back from Duplicates: the new result
         .sheet(item: $editing) { t in
             TokenEditor(token: t) { saved in
                 var all = session.tokens
@@ -42,6 +66,18 @@ struct AdvancedView: View {
                 session.setTokens(all)
             }
         }
+    }
+}
+
+extension AdvancedView {
+    static func found(_ n: Int) -> String {
+        n == 0 ? "none found" : n == 1 ? "1 copy" : "\(n) copies"
+    }
+
+    /// Nothing shown when the NAS is older or cannot be reached: the section just stays away.
+    func loadDupes() async {
+        guard let dav else { return }
+        if let d = try? await dav.duplicates() { dupes = d }
     }
 }
 

@@ -15,6 +15,9 @@ Safety, in this order (each has a test in tests/test_dupes.py):
   byte. Anything changed is skipped.
 - A copy is renamed into the volume's recycle bin (the same disk: one step, nothing is
   copied), then compared with the kept file again; if it differs it goes back.
+- From the iPhone app (any user, `own`): only the shared folders that are the user's alone
+  (nobody else may open them; administrators aside) are searched and changed, and the copies
+  go to that folder's own recycle bin, so they show under Recently deleted in the app.
 - Undo puts every copy back. A new file in its place is never overwritten: the copy
   comes back as "name (restored).ext".
 """
@@ -96,10 +99,15 @@ class Duplicates:
         self._results: Dict[str, dict] = {}
 
     # ------------------------------------------------------------ storage
-    def _file(self, user: str) -> str:
-        if not re.fullmatch(r"[a-z_][a-z0-9_-]*", user or ""):
+    def _file(self, key: str) -> str:
+        if not re.fullmatch(r"[a-z_][a-z0-9_-]*(\.own)?", key or ""):
             raise UserError("Invalid user name")
-        return os.path.join(self.dir, f"{user}.json")
+        return os.path.join(self.dir, f"{key}.json")
+
+    @staticmethod
+    def _key(user: str, own: bool) -> str:
+        """Where a user's results are kept: the app's own-folder search apart from the web page's."""
+        return user + ".own" if own else user
 
     def _load(self, user: str) -> dict:
         if user not in self._results:
@@ -124,21 +132,32 @@ class Duplicates:
             raise UserError(f"User {name} not found")
         return u
 
-    def folders(self, name: str) -> List[dict]:
-        """The shared folders the user can open: name, access, volume, folder and its path."""
-        u = self._user(name)
+    def _granted(self, u: dict, s: dict) -> str:
+        """What a shared folder's own settings give a user (administrators' right to open
+        every folder aside)."""
         groups = set(u.get("groups", []))
+        access = (s.get("users") or {}).get(u["name"], "none")
+        for g, a in (s.get("groups") or {}).items():
+            if (g == self.nas.cfg.users_group or g in groups) and ORDER.get(a, 0) > ORDER.get(access, 0):
+                access = a
+        return access
+
+    def folders(self, name: str, own: bool = False) -> List[dict]:
+        """The shared folders the user can open: name, access, volume, folder and its path.
+        `own`: only the ones that are the user's alone: the user may change it, and no other
+        user may open it (administrators, who may open every folder, aside)."""
+        u = self._user(name)
+        others = [o for o in self.nas.users() if o["name"] != name and not o.get("admin")] if own else []
         out = []
         for s in self.nas.shares():
             if (s.get("smb") or {}).get("time_machine"):
                 continue                        # Time Machine backups are not touched
-            if u.get("admin"):
+            if own:
+                if self._granted(u, s) != "rw" or any(self._granted(o, s) != "none" for o in others):
+                    continue
                 access = "rw"
             else:
-                access = (s.get("users") or {}).get(name, "none")
-                for g, a in (s.get("groups") or {}).items():
-                    if (g == self.nas.cfg.users_group or g in groups) and ORDER.get(a, 0) > ORDER.get(access, 0):
-                        access = a
+                access = "rw" if u.get("admin") else self._granted(u, s)
             if access == "none":
                 continue
             try:
@@ -155,15 +174,16 @@ class Duplicates:
         return self.nas.folder_perms.effective(user, folder["path"], path, folder["access"])
 
     # ------------------------------------------------------------ info
-    def info(self, user: str) -> dict:
+    def info(self, user: str, own: bool = False) -> dict:
         self._user(user)
         # the progress first: once it says done, the result read after it is the new one
         prog = dict(self.progress)
-        busy = prog if prog.get("user") == user else (
-            {"state": "busy", "user": prog.get("user")} if prog.get("state") in ("scanning", "fixing") else {"state": "idle"})
-        data = self._load(user)
+        mine = prog.get("user") == user and bool(prog.get("own")) == own
+        busy = prog if mine else (
+            {"state": "busy", **({} if own else {"user": prog.get("user")})} if prog.get("state") in ("scanning", "fixing") else {"state": "idle"})
+        data = self._load(self._key(user, own))
         res = data.get("result")
-        folders = [{"share": f["share"], "access": f["access"]} for f in self.folders(user)]
+        folders = [{"share": f["share"], "access": f["access"]} for f in self.folders(user, own)]
         return {"user": user, "folders": folders, "progress": busy,
                 "result": self._public(res) if res else None,
                 "fixes": [{**{k: v for k, v in fx.items() if k != "moved"}, "count": len(fx["moved"])}
@@ -181,24 +201,25 @@ class Duplicates:
                 "groups": groups}
 
     # ------------------------------------------------------------ search
-    def scan(self, user: str, actor: str) -> dict:
-        folders = self.folders(user)
+    def scan(self, user: str, actor: str, own: bool = False) -> dict:
+        folders = self.folders(user, own)
         if not folders:
-            raise UserError(f"{user} cannot open any shared folder")
+            raise UserError("You have no folder of your own on this NAS" if own else f"{user} cannot open any shared folder")
         with self._lock:
             if self.progress.get("state") in ("scanning", "fixing"):
                 raise UserError("A search or fix is already running")
             self._stop = False
-            self.progress = {"state": "scanning", "user": user, "phase": "Listing files", "done": 0, "total": 0,
-                             "file": "", "started": time.time()}
-        self.nas.state.log_activity(actor, f"Started searching for duplicates in {user}'s shared folders", "info", "files")
-        threading.Thread(target=self._scan, args=(user, folders), daemon=True).start()
+            self.progress = {"state": "scanning", "user": user, "own": own, "phase": "Listing files", "done": 0,
+                             "total": 0, "file": "", "started": time.time()}
+        where = f"{user}'s own folder" if own else f"{user}'s shared folders"
+        self.nas.state.log_activity(actor, f"Started searching for duplicates in {where}", "info", "files")
+        threading.Thread(target=self._scan, args=(user, folders, own), daemon=True).start()
         return self.progress
 
     def stop(self) -> None:
         self._stop = True
 
-    def _scan(self, user: str, folders: List[dict]) -> None:
+    def _scan(self, user: str, folders: List[dict], own: bool = False) -> None:
         p = self.progress
         try:
             files: List[dict] = []
@@ -267,9 +288,10 @@ class Duplicates:
                             "fixable": any(f["writable"] for j, f in enumerate(g) if j != keep)})
             res = {"id": uuid.uuid4().hex[:12], "at": time.time(), "files": len(files), "groups": out,
                    "stopped": self._stop}
-            data = self._load(user)
+            key = self._key(user, own)
+            data = self._load(key)
             data["result"] = res
-            self._save(user)
+            self._save(key)
             p.update(state="stopped" if self._stop else "done", file="", finished=time.time())
         except Exception as e:  # noqa: BLE001 - shown on the page
             p.update(state="error", error=str(e), finished=time.time())
@@ -301,9 +323,9 @@ class Duplicates:
         return keep, why
 
     # ------------------------------------------------------------ fix
-    def apply(self, user: str, scan_id: str, choices: List[dict], actor: str) -> dict:
+    def apply(self, user: str, scan_id: str, choices: List[dict], actor: str, own: bool = False) -> dict:
         self._user(user)
-        data = self._load(user)
+        data = self._load(self._key(user, own))
         res = data.get("result")
         if not res or res["id"] != scan_id:
             raise UserError("The search results changed; look at them again")
@@ -323,9 +345,9 @@ class Duplicates:
             if self.progress.get("state") in ("scanning", "fixing"):
                 raise UserError("A search or fix is already running")
             self._stop = False
-            self.progress = {"state": "fixing", "user": user, "phase": "Moving copies to the recycle bin",
+            self.progress = {"state": "fixing", "user": user, "own": own, "phase": "Moving copies to the recycle bin",
                              "done": 0, "total": len(plan), "file": "", "started": time.time()}
-        threading.Thread(target=self._apply, args=(user, plan, actor), daemon=True).start()
+        threading.Thread(target=self._apply, args=(user, plan, actor, own), daemon=True).start()
         return self.progress
 
     @staticmethod
@@ -337,11 +359,12 @@ class Duplicates:
         return (stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_dev == f["dev"] and st.st_ino == f["ino"]
                 and st.st_size == f["size"] and st.st_mtime_ns == f["mtime_ns"])
 
-    def _apply(self, user: str, plan: List[Tuple[dict, int]], actor: str) -> None:
+    def _apply(self, user: str, plan: List[Tuple[dict, int]], actor: str, own: bool = False) -> None:
         p = self.progress
         moved, skipped = [], 0
+        key = self._key(user, own)
         try:
-            folders = {f["share"]: f for f in self.folders(user)}      # the access now, not at the search
+            folders = {f["share"]: f for f in self.folders(user, own)}  # the access now, not at the search
             for g, keep in plan:
                 p["done"] += 1
                 kept = g["files"][keep]
@@ -359,7 +382,8 @@ class Duplicates:
                         skipped += 1
                         continue
                     root = self.nas.files._root(f["volume"])
-                    dest = self.nas.files._to_bin(root, f["abs"], actor)
+                    # own folder: its own recycle bin, which the app shows under Recently deleted
+                    dest = self.nas.files._to_bin(fo["path"] if own else root, f["abs"], actor)
                     if not same_contents(kept["abs"], dest) or not self._unchanged(kept):
                         # changed in the moment between: put it back
                         if not os.path.lexists(f["abs"]):
@@ -370,7 +394,7 @@ class Duplicates:
                                   "size": f["size"], "shown": f["path"]})
             fix = {"id": uuid.uuid4().hex[:12], "at": time.time(), "by": actor, "bytes": sum(m["size"] for m in moved),
                    "skipped": skipped, "undone": None, "moved": moved}
-            data = self._load(user)
+            data = self._load(key)
             data["fixes"] = ([fix] + data.get("fixes", []))[:KEEP_FIXES]
             gone = {(m["volume"], m["path"]) for m in moved}
             res = data.get("result")
@@ -380,7 +404,7 @@ class Duplicates:
                     g["files"] = [f for f in g["files"] if (f["volume"], f["vrel"]) not in gone]
                     g["keep"] = next((i for i, f in enumerate(g["files"]) if f is kept), 0)
                 res["groups"] = [g for g in res["groups"] if len(g["files"]) > 1]
-            self._save(user)
+            self._save(key)
             self.nas.state.log_activity(
                 actor, f"Duplicates of {user}: moved {len(moved)} extra cop{'y' if len(moved) == 1 else 'ies'} "
                        f"to the recycle bin ({_size(fix['bytes'])})" + (f", skipped {skipped} that changed" if skipped else ""),
@@ -389,9 +413,10 @@ class Duplicates:
         except Exception as e:  # noqa: BLE001
             p.update(state="error", error=str(e), finished=time.time())
 
-    def undo(self, user: str, fix_id: str, actor: str) -> dict:
+    def undo(self, user: str, fix_id: str, actor: str, own: bool = False) -> dict:
         self._user(user)
-        data = self._load(user)
+        key = self._key(user, own)
+        data = self._load(key)
         fix = next((f for f in data.get("fixes", []) if f["id"] == fix_id), None)
         if not fix:
             raise UserError("Fix not found")
@@ -419,7 +444,7 @@ class Duplicates:
             os.rename(src, dest)
             back += 1
         fix["undone"] = time.time()
-        self._save(user)
+        self._save(key)
         self.nas.state.log_activity(actor, f"Duplicates of {user}: undid a fix, {back} file{'' if back == 1 else 's'} back"
                                     + (f", {missing} no longer in the recycle bin" if missing else ""), "info", "files")
         return {"restored": back, "missing": missing, "renamed": renamed}
