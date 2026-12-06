@@ -7,10 +7,11 @@ struct AdvancedView: View {
     @Environment(\.dav) private var dav
     @State private var editing: SignInToken?
     @State private var dupes: Duplicates?
+    @State private var dupesProblem: String?
 
     var body: some View {
         Form {
-            // only when the NAS knows a folder that is this user's alone (and is new enough)
+            // always shown: when it cannot be used, it says why
             if let d = dupes, !d.folders.isEmpty {
                 Section {
                     NavigationLink {
@@ -27,6 +28,12 @@ struct AdvancedView: View {
                     Text("Duplicates")
                 } footer: {
                     Text("Finds the same file stored more than once in \(d.folders.count == 1 ? "your folder" : "your folders") \(d.folderNames). Only what is yours alone is searched; shared folders are never searched or changed.")
+                }
+            } else {
+                Section {
+                    Text(dupesUnavailable).font(.subheadline).foregroundStyle(.secondary)
+                } header: {
+                    Text("Duplicates")
                 }
             }
             Section {
@@ -74,10 +81,27 @@ extension AdvancedView {
         n == 0 ? "none found" : n == 1 ? "1 copy" : "\(n) copies"
     }
 
-    /// Nothing shown when the NAS is older or cannot be reached: the section just stays away.
+    /// Why Duplicates cannot be used (yet).
+    var dupesUnavailable: String {
+        if dupes != nil {
+            return "Duplicates searches only a shared folder that is yours alone (no other user may open it), and you don't have one. An administrator can create one for you in Talon under Shared folders."
+        }
+        return dupesProblem ?? "Checking your NAS…"
+    }
+
     func loadDupes() async {
         guard let dav else { return }
-        if let d = try? await dav.duplicates() { dupes = d }
+        do {
+            dupes = try await dav.duplicates()
+            dupesProblem = nil
+        } catch {
+            if Task.isCancelled { return }
+            if case let .unreachable(text)? = error as? DavError, text == Duplicates.oldNAS {
+                dupesProblem = "Needs Talon 1.0.256 or later on your NAS. Update Talon in its web interface (or wait for the automatic update), then open this page again."
+            } else if dupes == nil {
+                dupesProblem = "Can't check right now: \(error.localizedDescription)"
+            }
+        }
     }
 }
 

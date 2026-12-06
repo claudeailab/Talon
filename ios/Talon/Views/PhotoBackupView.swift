@@ -381,7 +381,7 @@ struct SkippedView: View {
     }
 }
 
-/// What the backups without the app open did, one line per night or day, newest first (BackgroundLog).
+/// What the backups without the app open did, one line per day, newest first (BackgroundLog).
 struct BackgroundLogView: View {
     @State private var entries = BackgroundLog.load()
 
@@ -399,7 +399,7 @@ struct BackgroundLogView: View {
                     Text("None yet").foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("One line per night or day; tap one to see each run. Kept for \(BackgroundLog.keepDays) days on this iPhone. iOS decides when Talon may run in the background: usually while the iPhone charges, mostly at night, and not in Low Power Mode or after Talon was swiped away in the app switcher. A backup you start in Talon goes on after you leave the app.")
+                Text("One line per day; tap one to see each run. Kept for \(BackgroundLog.keepDays) days on this iPhone. iOS decides when Talon may run in the background: usually while the iPhone charges, mostly at night, and not in Low Power Mode or after Talon was swiped away in the app switcher. A backup you start in Talon goes on after you leave the app.")
             }
             Section {
                 ShortcutsLink()
@@ -417,7 +417,7 @@ struct BackgroundLogView: View {
     }
 }
 
-/// One night or day of background backups: what was sent, what is left, how it ran.
+/// One day of background backups: what was sent, what is left, how it ran.
 private struct StretchRow: View {
     let stretch: BackgroundLog.Stretch
 
@@ -429,7 +429,7 @@ private struct StretchRow: View {
                 Text(stretch.times).font(.caption).foregroundStyle(.secondary)
             }
             summary.font(.caption)
-            Text("\(stretch.source.title) · \(stretch.runs.count == 1 ? "1 run" : "\(stretch.runs.count) runs")")
+            Text("\(stretch.sources) · \(stretch.runs.count == 1 ? "1 run" : "\(stretch.runs.count) runs")")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -448,7 +448,7 @@ private struct StretchRow: View {
     }
 }
 
-/// A night or day opened: the totals, and each run.
+/// A day opened: the totals, and each run.
 private struct StretchView: View {
     let stretch: BackgroundLog.Stretch
 
@@ -462,7 +462,7 @@ private struct StretchView: View {
                             Text("\(st.sent)").font(.largeTitle.bold()).monospacedDigit()
                             Text("backed up").foregroundStyle(.secondary)
                         }
-                        Text("\(st.source.title), \(st.times)").font(.subheadline).foregroundStyle(.secondary)
+                        Text("\(st.sources), \(st.times)").font(.subheadline).foregroundStyle(.secondary)
                         if let left = st.left, let lib = st.library, lib > 0 {
                             ProgressView(value: Double(max(0, lib - left)), total: Double(lib))
                         }
@@ -472,7 +472,7 @@ private struct StretchView: View {
                             tile(st.left.map { "\($0)" } ?? "–", "Left")
                         }
                         if let n = st.toGo {
-                            Text("At this pace, about \(n) more \(st.isNight ? (n == 1 ? "night" : "nights") : (n == 1 ? "day" : "days")).")
+                            Text("At this pace, about \(n) more \(n == 1 ? "day" : "days").")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -482,7 +482,10 @@ private struct StretchView: View {
             Section {
                 ForEach(st.runs) { r in
                     HStack(alignment: .firstTextBaseline) {
-                        Text(r.date.formatted(date: .omitted, time: .shortened)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(r.date.formatted(date: .omitted, time: .shortened)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                            Text(r.source.title).font(.caption2).foregroundStyle(.secondary)
+                        }
                         Spacer(minLength: 12)
                         run(r)
                     }
