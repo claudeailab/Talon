@@ -1,3 +1,6 @@
+## 1.0.257
+- A phone upload that stops sending data is ended after 3 minutes, and Phone uploads no longer shows it as uploading
+
 ## 1.0.256
 - Every user can find duplicates in their own folder from the iPhone app (Settings → Advanced); shared folders are never searched or changed
 

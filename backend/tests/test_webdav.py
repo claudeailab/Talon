@@ -292,3 +292,35 @@ def test_duplicates_in_the_users_own_folder_from_the_app(client):
     assert d["progress"]["moved"] == 0 and d["progress"]["skipped"] == 1
     assert client.get("/dav/Zoe/Downloads/a (1).jpg", headers=z).status_code == 200
     assert client.get("/dav/?duplicates=nope", headers=z).status_code == 405
+
+
+def test_a_silent_upload_ends_and_is_not_shown_as_uploading(client, monkeypatch):
+    import asyncio
+    import time
+    from starlette.requests import Request
+    from talon import webdav
+    client.post("/api/services/webdav/enable")
+    dav = next(r.app for r in client.app.routes if isinstance(getattr(r, "app", None), webdav.WebDav))
+    # the dashboard: an open upload that sends nothing for a minute is not "uploading"
+    dav._upload_start("admin", "IMG_0286.MOV", "Documents")
+    assert next(c for c in dav.connections() if c["user"] == "admin")["status"] == "uploading"
+    dav._live["admin"]["last_data"] = time.time() - 61
+    assert next(c for c in dav.connections() if c["user"] == "admin")["status"] != "uploading"
+    dav._upload_end("admin", False, 0)
+    # the NAS ends an upload that stops sending data, and nothing is left behind
+    monkeypatch.setattr(webdav, "PUT_IDLE", 0.2)
+    sent = [{"type": "http.request", "body": b"abc", "more_body": True}]
+
+    async def receive():
+        if sent:
+            return sent.pop()
+        await asyncio.sleep(10)                     # the phone went quiet
+
+    scope = {"type": "http", "method": "PUT", "path": "/dav/Documents/IMG_0286.MOV", "headers": [], "query_string": b""}
+    try:
+        asyncio.run(dav._put(Request(scope, receive), "admin", ["Documents", "IMG_0286.MOV"]))
+        raise AssertionError("not ended")
+    except webdav.DavError as e:
+        assert e.status == 408
+    assert dav._live["admin"]["active"] == 0
+    assert client.get("/dav/Documents/IMG_0286.MOV", headers=_auth()).status_code == 404

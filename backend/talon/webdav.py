@@ -17,6 +17,7 @@ ranges), PUT, DELETE, MKCOL, MOVE, COPY, PROPPATCH and LOCK/UNLOCK (advisory, fo
 Windows and macOS Finder)."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import email.utils
 import hashlib
@@ -59,6 +60,9 @@ SEARCH_MAX, SEARCH_SECONDS = 200, 8
 # uploading while a file arrives or within UPLOADING_GAP seconds of the last one; uploads more
 # than SESSION_GAP apart start a new batch; clients unseen for a day are forgotten
 UPLOADING_GAP, SESSION_GAP, FORGET_AFTER, SPEED_WINDOW = 20, 600, 86400, 10
+# an upload that sends nothing for this long is ended (a phone that slept or lost its network
+# mid-upload leaves the connection open); the dashboard stops calling it uploading sooner
+PUT_IDLE, SILENT_AFTER = 180, 60
 
 
 class DavError(Exception):
@@ -626,7 +630,14 @@ class WebDav:
         fd, tmp = tempfile.mkstemp(prefix=".talon-upload-", dir=parent)
         try:
             with os.fdopen(fd, "wb") as f:
-                async for chunk in req.stream():
+                chunks = req.stream().__aiter__()
+                while True:
+                    try:
+                        chunk = await asyncio.wait_for(chunks.__anext__(), PUT_IDLE)
+                    except StopAsyncIteration:
+                        break
+                    except asyncio.TimeoutError:
+                        raise DavError(408, "The upload stopped sending data") from None
                     f.write(chunk)
                     self._upload_bytes(user, len(chunk))
             mtime = req.headers.get("x-oc-mtime")              # Nextcloud-style clients send the original date
@@ -847,13 +858,14 @@ class WebDav:
             if now - e["last_upload"] > SESSION_GAP and not e["active"]:
                 e.update(files=0, bytes=0)               # a new batch
             e["active"] += 1
-            e.update(file=name, folder=folder, session_folder=folder.split("/")[0] if folder else "")
+            e.update(file=name, folder=folder, last_data=now, session_folder=folder.split("/")[0] if folder else "")
 
     def _upload_bytes(self, user: str, n: int) -> None:
         now = time.time()
         with self._lock:
             e = self._live.get(user)
             if e is not None:
+                e["last_data"] = now
                 e["speed"].append((now, n))
                 while e["speed"] and now - e["speed"][0][0] > SPEED_WINDOW:
                     e["speed"].popleft()
@@ -881,7 +893,9 @@ class WebDav:
                 self._entry(e["user"], now)              # new day: today's counts start again
                 while e["speed"] and now - e["speed"][0][0] > SPEED_WINDOW:
                     e["speed"].popleft()
-                uploading = bool(e["active"]) or (e["last_upload"] and now - e["last_upload"] < UPLOADING_GAP)
+                # an open upload that has sent nothing for a while is not shown as uploading
+                sending = bool(e["active"]) and now - e.get("last_data", 0) < SILENT_AFTER
+                uploading = sending or (e["last_upload"] and now - e["last_upload"] < UPLOADING_GAP)
                 status = "uploading" if uploading else "done" if e["files"] and now - e["last_upload"] < FORGET_AFTER else "idle"
                 out.append({
                     "user": e["user"], "app": e["app"], "where": e["where"], "status": status,
