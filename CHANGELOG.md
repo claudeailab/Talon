@@ -1,3 +1,6 @@
+## 1.0.259
+- Phone uploads on the dashboard is remembered when Talon restarts (for example after an update)
+
 ## 1.0.258
 - Talon updates show about how long is left, measured on your NAS, instead of a percentage that stopped at 88%
 

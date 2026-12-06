@@ -38,7 +38,7 @@ from xml.etree import ElementTree as ET
 from starlette.requests import Request
 
 from . import thumbs
-from .util import UserError, real_ip, via_tunnel
+from .util import UserError, real_ip, via_tunnel, write_atomic
 from .restore import KEEP_DAYS, RECYCLE
 from .folderperms import has_default_acl
 from starlette.responses import FileResponse, JSONResponse, Response
@@ -98,7 +98,37 @@ class WebDav:
         self._counts: Dict[Tuple[str, str, str], int] = {}
         self._counts_flushed = time.time()
         self._users_cache: Tuple[float, Dict[str, dict]] = (0.0, {})
-        self._live: Dict[str, dict] = {}                  # user -> what they are doing (memory only)
+        # user -> what they are doing; kept on disk, so the dashboard still knows after a restart
+        self._live_file = os.path.join(os.path.dirname(os.path.abspath(nas.cfg.state_file)), "webdav-live.json")
+        self._live: Dict[str, dict] = self._load_live()
+        self._live_saved = 0.0
+        self._live_dirty = False
+
+    def _load_live(self) -> Dict[str, dict]:
+        try:
+            with open(self._live_file) as f:
+                saved = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        now = time.time()
+        out = {}
+        for user, e in (saved or {}).items():
+            if isinstance(e, dict) and now - float(e.get("last_seen", 0)) < FORGET_AFTER:
+                out[user] = {**e, "active": 0, "speed": deque()}     # nothing is being sent after a restart
+        return out
+
+    def _save_live(self, force: bool = False) -> None:
+        """At most every 15 seconds (and when the dashboard asks), so the next start knows."""
+        now = time.time()
+        with self._lock:
+            if not self._live_dirty or (not force and now - self._live_saved < 15):
+                return
+            data = {u: {k: v for k, v in e.items() if k != "speed"} for u, e in self._live.items()}
+            self._live_saved, self._live_dirty = now, False
+        try:
+            write_atomic(self._live_file, json.dumps(data), 0o600)
+        except OSError:
+            pass
 
     def _users(self, fresh: bool = False) -> Dict[str, dict]:
         """The local users, refreshed every 30 seconds (each request needs them)."""
@@ -850,6 +880,8 @@ class WebDav:
             e["last_seen"] = now
             e["app"] = self._app_name(req.headers.get("user-agent", ""))
             e["where"] = self._where(req)
+            self._live_dirty = True
+        self._save_live()
 
     def _upload_start(self, user: str, name: str, folder: str) -> None:
         now = time.time()
@@ -881,6 +913,8 @@ class WebDav:
                 e["files_today"] += 1
                 e["bytes_today"] += size
                 e["last_upload"] = now
+            self._live_dirty = True
+        self._save_live()
 
     def connections(self) -> List[dict]:
         """Who used WebDAV in the last day and what they are doing, newest first; for administrators."""
@@ -907,6 +941,7 @@ class WebDav:
                 })
         if self.demo and not out:
             out = _demo_connections(now)
+        self._save_live(force=True)
         rank = {"uploading": 0, "done": 1, "idle": 2}
         return sorted(out, key=lambda c: (rank[c["status"]], -c["last_seen"]))
 

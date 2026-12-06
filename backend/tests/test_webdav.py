@@ -324,3 +324,17 @@ def test_a_silent_upload_ends_and_is_not_shown_as_uploading(client, monkeypatch)
         assert e.status == 408
     assert dav._live["admin"]["active"] == 0
     assert client.get("/dav/Documents/IMG_0286.MOV", headers=_auth()).status_code == 404
+
+
+def test_phone_uploads_are_remembered_after_a_restart(client):
+    from talon import webdav
+    client.post("/api/services/webdav/enable")
+    h = {**_auth(), "User-Agent": "Talon/239 CFNetwork/3826 Darwin/25.0.0"}
+    assert client.put("/dav/Documents/IMG_1.jpg", content=b"x" * 100, headers=h).status_code == 201
+    before = client.get("/api/webdav/connections").json()["connections"]
+    assert before[0]["files_today"] == 1
+    # Talon restarts (an update): a new WebDAV service reads what the old one saved
+    old = next(r.app for r in client.app.routes if isinstance(getattr(r, "app", None), webdav.WebDav))
+    new = webdav.WebDav(old.nas, old.p)
+    after = new.connections()
+    assert [(c["user"], c["files_today"], c["last_upload"]) for c in after] == [("admin", 1, before[0]["last_upload"])]
