@@ -5,17 +5,34 @@ import UniformTypeIdentifiers
 
 /// Full-screen pictures and videos of a folder: swipe left or right for the next or previous one,
 /// swipe down to close, pinch or double-tap to zoom, tap to show or hide the controls.
+/// Share, Save to Photos and Delete at the bottom, as for a file in its folder.
 /// The small preview from the NAS shows at once; the original replaces it when it has loaded.
 struct ImageViewer: View {
-    let items: [DavItem]
-    @State var index: Int
+    @State private var items: [DavItem]
+    @State private var index: Int
+    /// one was deleted here: the folder shows it gone, with Undo
+    let onDeleted: (DavItem, Deleted.Ref?) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dav) private var dav
     @State private var drag: CGFloat = 0
     /// nil while undecided; true once a drag is vertical (closing), false when horizontal (paging)
     @State private var vertical: Bool?
     @State private var zoomed = false
     @State private var chrome = true
     @State private var files: [String: URL] = [:]
+    @State private var sharing: SharedFiles?
+    @State private var deleting: DavItem?
+    /// something taking a while (preparing to share, saving, deleting)
+    @State private var working: String?
+    @State private var message: String?
+
+    init(items: [DavItem], index: Int, onDeleted: @escaping (DavItem, Deleted.Ref?) -> Void = { _, _ in }) {
+        _items = State(initialValue: items)
+        _index = State(initialValue: index)
+        self.onDeleted = onDeleted
+    }
+
+    private var current: DavItem? { items.indices.contains(index) ? items[index] : nil }
 
     private var progress: CGFloat { min(1, abs(drag) / 320) }
 
@@ -40,10 +57,110 @@ struct ImageViewer: View {
             .offset(y: drag)
             .scaleEffect(1 - progress * 0.2)
             .simultaneousGesture(closeDrag)
-            if chrome && drag == 0 { topBar.transition(.opacity) }
+            if chrome && drag == 0 && current != nil {
+                topBar.transition(.opacity)
+                bottomBar.transition(.opacity)
+            }
+            if let working {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text(working).font(.subheadline).lineLimit(2).multilineTextAlignment(.center)
+                }
+                .padding(24)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .environment(\.colorScheme, .dark)
+            }
         }
         .statusBarHidden(!chrome)
         .onChange(of: index) { _ in zoomed = false }
+        .sheet(item: $sharing) { s in ShareSheet(urls: s.urls) }
+        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { if let d = deleting { Task { await delete(d) } } }
+        } message: {
+            Text("You can restore it from Recently deleted for 30 days (when the shared folder's recycle bin is on).")
+        }
+        .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    /// Share, Save to Photos, Delete
+    private var bottomBar: some View {
+        VStack {
+            Spacer()
+            HStack {
+                roundButton("square.and.arrow.up", "Share") { Task { await share() } }
+                Spacer()
+                roundButton("square.and.arrow.down", "Save to Photos") { Task { await save() } }
+                Spacer()
+                roundButton("trash", "Delete") { deleting = current }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 32)
+            .padding(.bottom, 8)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func roundButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+                .frame(width: 46, height: 46)
+                .background(.ultraThinMaterial, in: Circle())
+        }
+        .accessibilityLabel(label)
+        .disabled(working != nil)
+    }
+
+    /// the original on the phone: loaded already for a picture, else downloaded now
+    private func file(_ item: DavItem) async throws -> URL {
+        if let f = files[item.id] { return f }
+        guard let dav else { throw DavError.unreachable("No connection to the NAS.") }
+        let f = try await dav.download(item)
+        files[item.id] = f
+        return f
+    }
+
+    private func share() async {
+        guard let item = current else { return }
+        working = "Preparing \(item.name)\u{2026}"
+        defer { working = nil }
+        do {
+            let f = try await file(item)
+            sharing = SharedFiles(urls: [f])
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func save() async {
+        guard let item = current else { return }
+        guard await PhotoSaver.allowed() else { message = PhotoSaver.refused; return }
+        working = "Saving \(item.name)\u{2026}"
+        defer { working = nil }
+        do {
+            let f = try await file(item)
+            try await PhotoSaver.save(item, file: f)
+            message = "Saved to Photos."
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func delete(_ item: DavItem) async {
+        guard let dav else { return }
+        working = "Deleting\u{2026}"
+        defer { working = nil }
+        do {
+            let ref = try await dav.delete(item)
+            onDeleted(item, ref)
+            guard let i = items.firstIndex(of: item) else { return }
+            items.remove(at: i)
+            if items.isEmpty { dismiss(); return }
+            index = min(i, items.count - 1)
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     /// Swipe down to close: the picture follows the finger and the background fades.
@@ -82,20 +199,11 @@ struct ImageViewer: View {
                 .accessibilityLabel("Close")
                 Spacer()
                 VStack(spacing: 1) {
-                    Text(items[index].name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(current?.name ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
                     Text("\(index + 1) of \(items.count)").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if let url = files[items[index].id] {
-                    ShareLink(item: url) {
-                        Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .semibold))
-                            .frame(width: 36, height: 36)
-                            .background(.ultraThinMaterial, in: Circle())
-                    }
-                    .accessibilityLabel("Share")
-                } else {
-                    Color.clear.frame(width: 36, height: 36)
-                }
+                Color.clear.frame(width: 36, height: 36)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
@@ -226,6 +334,8 @@ private struct StreamingVideo: View {
             Color.clear
             if let player {
                 VideoPlayer(player: player)
+                    .padding(.top, 60)              // its controls clear of the viewer's buttons
+                    .padding(.bottom, 70)
             } else {
                 ProgressView().tint(.white)
             }

@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import email.utils
+import errno
 import hashlib
 import html
 import json
@@ -84,6 +85,15 @@ def _etag(st: os.stat_result) -> str:
     return '"%x-%x"' % (int(st.st_mtime * 1000), st.st_size)
 
 
+def _request_path(req: Request) -> str:
+    """The request's path, decoded once from what the client sent (raw_path), so a name
+    with "%20" in it stays itself whichever server runs Talon."""
+    raw = req.scope.get("raw_path")
+    if raw:
+        return urllib.parse.unquote(raw.decode("utf-8", "replace").split("?", 1)[0])
+    return req.scope.get("path", "")
+
+
 class WebDav:
     """An ASGI app mounted at /dav."""
 
@@ -130,6 +140,12 @@ class WebDav:
         except OSError:
             pass
 
+    def forget(self, user: str) -> None:
+        """A user was changed, disabled or deleted: their sign-ins are checked again at once."""
+        with self._lock:
+            self._auth = {k: v for k, v in self._auth.items() if v[0] != user}
+        self._users_cache = (0.0, {})
+
     def _users(self, fresh: bool = False) -> Dict[str, dict]:
         """The local users, refreshed every 30 seconds (each request needs them)."""
         at, users = self._users_cache
@@ -166,6 +182,15 @@ class WebDav:
             resp = Response("Forbidden", status_code=403)
         except FileNotFoundError:
             resp = Response("Not found", status_code=404)
+        except UserError as e:
+            resp = Response(str(e), status_code=400, media_type="text/plain")
+        except OSError as e:
+            if e.errno == errno.ENOSPC:
+                resp = Response("The NAS is full", status_code=507, media_type="text/plain")
+            elif e.errno == errno.EDQUOT:
+                resp = Response("Your storage quota on the NAS is used up", status_code=507, media_type="text/plain")
+            else:
+                resp = Response(f"The NAS could not do this: {e.strerror or e}", status_code=500, media_type="text/plain")
         resp.headers["DAV"] = "1, 2"
         # Settings → Date format, so apps name folders the same way (the iPhone app's photo backup)
         resp.headers["X-Talon-Date-Format"] = (self.nas.state.get("settings") or {}).get("date_format") or "dd-mm-yyyy"
@@ -192,7 +217,7 @@ class WebDav:
         user = await self._user(req)
         self._seen(req, user)
         self._flush_counts()
-        rel = self._rel(req.scope.get("path", ""))
+        rel = self._rel(_request_path(req))
         m = req.method.upper()
         if m == "OPTIONS":
             return self._options()
@@ -272,8 +297,9 @@ class WebDav:
     # ------------------------------------------------------------ paths and access
     @staticmethod
     def _rel(path: str) -> List[str]:
-        """The path inside /dav as parts: [] is the list of shared folders."""
-        path = urllib.parse.unquote(path)
+        """The path inside /dav as parts: [] is the list of shared folders. `path` is
+        decoded already, once: decoding it again would turn a name like "My%20Doc.pdf"
+        into another one."""
         if path.startswith(PREFIX):
             path = path[len(PREFIX):]
         parts = [p for p in path.split("/") if p not in ("", ".")]
@@ -359,6 +385,49 @@ class WebDav:
             raise DavError(403, "You can only read this folder")
         return target, share, access
 
+    def _check_inside(self, user: str, share: dict, root: str, path: str, access: str, need: str) -> None:
+        """A folder that is copied, moved or deleted as a whole: every folder inside it with
+        custom permissions must allow this user `need` too, else they would get around them."""
+        perms = getattr(self.nas, "folder_perms", None)
+        if not perms or self._admin(user) or not os.path.isdir(path) or os.path.islink(path):
+            return
+        base = os.path.realpath(path)
+        for key in perms.rules():
+            vol, _, rel = key.partition(":")
+            try:
+                folder, _r = self.nas.files.resolve(vol, rel, must_exist=False)
+            except UserError:
+                continue
+            if folder.startswith(base + os.sep) and \
+                    ORDER.get(perms.effective(user, root, folder, access), 0) < ORDER[need]:
+                raise DavError(403, "A folder inside has its own permissions that don't allow this")
+
+    def _vol_rel(self, share: dict, path: str) -> Optional[str]:
+        """The path relative to its volume (how folder permissions are kept), or None."""
+        try:
+            return os.path.relpath(path, os.path.realpath(self.nas.files._root(share["volume"])))
+        except Exception:   # noqa: BLE001 - a volume that is not available right now
+            return None
+
+    def _discard(self, user: str, share: dict, target: str) -> Optional[str]:
+        """Deletes: to the shared folder's recycle bin when it has one (where it went, for
+        Undo), else for good. Folder permissions inside it are forgotten."""
+        root = os.path.realpath(share["path"])
+        perms = getattr(self.nas, "folder_perms", None)
+        vrel = self._vol_rel(share, target)
+        if perms and vrel:
+            perms.removed(share["volume"], vrel)
+        if (share.get("smb") or {}).get("recycle_bin"):
+            # the same as Files: each file inside is marked as deleted now (the bin's 30 days
+            # count from then) and keeps its modified date; a second one with the same name
+            # is "Copy #2 of …", which Restore puts back under its own name
+            return self.nas.files._to_bin(root, target, user)
+        if os.path.isdir(target) and not os.path.islink(target):
+            shutil.rmtree(target)
+        else:
+            os.unlink(target)
+        return None
+
     def _folder_access(self, user: str, share: dict, root: str, target: str, access: str) -> str:
         """Folder permissions (Files → Permissions) can narrow what the share allows."""
         perms = getattr(self.nas, "folder_perms", None)
@@ -381,16 +450,22 @@ class WebDav:
                 for name, (share, _a) in sorted(self._shares(user).items(), key=lambda x: x[0].lower()):
                     entries.append(([name], os.stat(share["path"]), share["path"]))
         else:
-            target, share, _a = self._resolve(user, parts)
+            target, share, access = self._resolve(user, parts)
             if not os.path.lexists(target):
                 raise DavError(404, "Not found")
             parts = [share["name"]] + parts[1:]
             st = os.stat(target)
             entries.append((parts, st, target))
             if depth != "0" and os.path.isdir(target):
+                root = os.path.realpath(share["path"])
+                admin = self._admin(user)
                 with os.scandir(target) as it:
                     for e in sorted(it, key=lambda e: e.name.lower()):
                         if e.name in HIDDEN or e.name.startswith(".talon-upload-"):
+                            continue
+                        # a folder with custom permissions this user may not open: not even its name
+                        if not admin and e.is_dir(follow_symlinks=False) and \
+                                self._folder_access(user, share, root, e.path, access) == "none":
                             continue
                         try:
                             entries.append((parts + [e.name], e.stat(), e.path))
@@ -624,11 +699,16 @@ class WebDav:
     def _get(self, req: Request, user: str, parts: List[str]) -> Response:
         if not parts:
             return self._listing(user, [], [(n, True) for n in sorted(self._shares(user), key=str.lower)])
-        target, share, _a = self._resolve(user, parts)
+        target, share, access = self._resolve(user, parts)
         if not os.path.exists(target):
             raise DavError(404, "Not found")
         if os.path.isdir(target):
-            items = sorted(((e.name, e.is_dir()) for e in os.scandir(target) if e.name not in HIDDEN), key=lambda x: (not x[1], x[0].lower()))
+            root, admin = os.path.realpath(share["path"]), self._admin(user)
+            items = sorted(((e.name, e.is_dir()) for e in os.scandir(target)
+                            if e.name not in HIDDEN and not e.name.startswith(".talon-upload-")
+                            and (admin or not e.is_dir(follow_symlinks=False)
+                                 or self._folder_access(user, share, root, e.path, access) != "none")),
+                           key=lambda x: (not x[1], x[0].lower()))
             return self._listing(user, [share["name"]] + parts[1:], items)
         st = os.stat(target)
         return FileResponse(target, stat_result=st, headers={"ETag": _etag(st), "Last-Modified": _http_date(st.st_mtime)},
@@ -710,32 +790,16 @@ class WebDav:
     def _delete(self, user: str, parts: List[str]) -> Response:
         if len(parts) < 2:
             raise DavError(403, "Shared folders cannot be deleted here")
-        target, share, _a = self._resolve(user, parts, write=True)
+        target, share, access = self._resolve(user, parts, write=True)
         if not os.path.lexists(target):
             raise DavError(404, "Not found")
         root = os.path.realpath(share["path"])
-        if (share.get("smb") or {}).get("recycle_bin"):
-            rel = os.path.relpath(target, root)
-            dest = os.path.join(root, ".recycle", user, rel)
-            if os.path.lexists(dest):
-                base, ext = os.path.splitext(dest)
-                dest = f"{base} ({time.strftime('%Y-%m-%d %H%M%S')}){ext}"
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            shutil.move(target, dest)
-            os.utime(dest)                                    # the 30 days start now
-            self._count(user, share["name"], "deleted")
-            # tells the app where it went, for its Undo button
-            try:
-                vid = os.path.relpath(dest, os.path.realpath(self.nas.files._root(share["volume"])))
-            except Exception:   # noqa: BLE001
-                vid = ""
-            return Response(status_code=204, headers={"X-Talon-Recycled": urllib.parse.quote(f"{share['volume']}/{vid}")} if vid else {})
-        elif os.path.isdir(target) and not os.path.islink(target):
-            shutil.rmtree(target)
-        else:
-            os.unlink(target)
+        self._check_inside(user, share, root, target, access, "rw")
+        dest = self._discard(user, share, target)
         self._count(user, share["name"], "deleted")
-        return Response(status_code=204)
+        # tells the app where it went, for its Undo button
+        vid = self._vol_rel(share, dest) if dest else None
+        return Response(status_code=204, headers={"X-Talon-Recycled": urllib.parse.quote(f"{share['volume']}/{vid}")} if vid else {})
 
     def _mkcol(self, user: str, parts: List[str]) -> Response:
         if len(parts) < 2:
@@ -753,35 +817,42 @@ class WebDav:
     def _move_copy(self, req: Request, user: str, parts: List[str], move: bool) -> Response:
         if len(parts) < 2:
             raise DavError(403, "Shared folders cannot be moved here")
-        src, share, _a = self._resolve(user, parts, write=move)
+        src, share, access = self._resolve(user, parts, write=move)
         if not os.path.lexists(src):
             raise DavError(404, "Not found")
+        # what is inside must be open to this user as well (read to copy, write to move)
+        self._check_inside(user, share, os.path.realpath(share["path"]), src, access, "rw" if move else "ro")
         dest_hdr = req.headers.get("destination", "")
         if not dest_hdr:
             raise DavError(400, "Missing Destination")
         dpath = urllib.parse.urlparse(dest_hdr).path
         if not dpath.startswith(PREFIX + "/"):
             raise DavError(502, "The destination is not on this server")
-        dparts = self._rel(dpath)
+        dparts = self._rel(urllib.parse.unquote(dpath))
         if len(dparts) < 2:
             raise DavError(403, "Choose a folder inside a shared folder")
-        dest, dshare, _da = self._resolve(user, dparts, write=True)
+        dest, dshare, daccess = self._resolve(user, dparts, write=True)
         if os.path.realpath(dest) == os.path.realpath(src):
             raise DavError(403, "Source and destination are the same")
         if os.path.isdir(src) and os.path.realpath(dest).startswith(os.path.realpath(src) + os.sep):
             raise DavError(409, "A folder cannot go inside itself")
+        if os.path.realpath(src).startswith(os.path.realpath(dest) + os.sep):
+            raise DavError(409, "A folder cannot be replaced by something inside it")
         if not os.path.isdir(os.path.dirname(dest)):
             raise DavError(409, "The destination folder does not exist")
         existed = os.path.lexists(dest)
         if existed:
             if req.headers.get("overwrite", "T").upper() == "F":
                 raise DavError(412, "The destination exists")
-            if os.path.isdir(dest) and not os.path.islink(dest):
-                shutil.rmtree(dest)
-            else:
-                os.unlink(dest)
+            # what is replaced goes to the recycle bin, as when it is deleted
+            self._check_inside(user, dshare, os.path.realpath(dshare["path"]), dest, daccess, "rw")
+            self._discard(user, dshare, dest)
         if move:
+            old, new = self._vol_rel(share, src), self._vol_rel(dshare, dest)
             shutil.move(src, dest)
+            perms = getattr(self.nas, "folder_perms", None)
+            if perms and old and new:
+                perms.moved(share["volume"], old, dshare["volume"], new)   # its rules go with it
         elif os.path.isdir(src):
             shutil.copytree(src, dest, symlinks=True)
         else:

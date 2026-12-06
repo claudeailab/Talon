@@ -209,8 +209,12 @@ def test_real_visitor_address_behind_a_tunnel():
     # through cloudflared on this computer: the visitor's address from Cloudflare
     assert real_ip(req("127.0.0.1", cf_connecting_ip="203.0.113.7")) == "203.0.113.7"
     assert via_tunnel(req("127.0.0.1", cf_connecting_ip="203.0.113.7"))
-    # a proxy on the home network, X-Forwarded-For: the first address
-    assert real_ip(req("192.168.1.20", x_forwarded_for="198.51.100.4, 10.0.0.1")) == "198.51.100.4"
+    # a proxy on the home network, X-Forwarded-For: the last address that is not a proxy
+    assert real_ip(req("192.168.1.20", x_forwarded_for="8.8.8.8, 10.0.0.1")) == "8.8.8.8"
+    # what the visitor puts in front themselves is not believed (it would get round the lockout)
+    assert real_ip(req("192.168.1.20", x_forwarded_for="6.6.6.6, 8.8.8.8")) == "8.8.8.8"
+    # someone on the home network through the proxy
+    assert real_ip(req("192.168.1.20", x_forwarded_for="192.168.1.40")) == "192.168.1.40"
     # straight from the internet the header is not believed (nobody can pretend)
     assert real_ip(req("8.8.4.4", cf_connecting_ip="1.2.3.4")) == "8.8.4.4"
     # rubbish in the header is ignored
@@ -338,3 +342,90 @@ def test_phone_uploads_are_remembered_after_a_restart(client):
     new = webdav.WebDav(old.nas, old.p)
     after = new.connections()
     assert [(c["user"], c["files_today"], c["last_upload"]) for c in after] == [("admin", 1, before[0]["last_upload"])]
+
+
+def test_webdav_keeps_folder_permissions_and_the_recycle_bin(client):
+    """Copying, moving or deleting a folder can't get round a folder inside with its own
+    permissions; deleted and replaced things go to the recycle bin with their dates."""
+    import os
+    import urllib.parse
+    from conftest import wait_job
+    client.post("/api/services/webdav/enable")
+    for n in ("zoe", "max"):
+        assert client.post("/api/users", json={"name": n, "password": "longenough1"}).status_code == 200
+    doc = next(s for s in client.get("/api/shares").json() if s["name"] == "Documents")
+    doc["users"] = {**doc["users"], "zoe": "rw", "max": "rw"}
+    doc["smb"]["recycle_bin"] = True
+    assert client.put("/api/shares/Documents", json=doc).status_code == 200
+    z, m = _auth("zoe", "longenough1"), _auth("max", "longenough1")
+    assert client.request("MKCOL", "/dav/Documents/Dept", headers=z).status_code == 201
+    assert client.request("MKCOL", "/dav/Documents/Dept/Salaries", headers=z).status_code == 201
+    assert client.put("/dav/Documents/Dept/Salaries/pay.txt", content=b"1", headers=z).status_code == 201
+    assert client.put("/dav/Documents/Dept/plan.txt", content=b"p", headers=z).status_code == 201
+    job = client.put("/api/folder-perms", json={"volume": doc["volume"], "path": f"{doc['folder']}/Dept/Salaries",
+                                                 "custom": True, "users": {"zoe": "rw"}}).json()
+    assert wait_job(client, job)["status"] == "success"
+    # max does not even see the name
+    assert "Salaries" not in client.request("PROPFIND", "/dav/Documents/Dept/", headers={**m, "Depth": "1"}).text
+    assert "Salaries" not in client.get("/dav/Documents/Dept/", headers=m).text
+    assert "Salaries" in client.request("PROPFIND", "/dav/Documents/Dept/", headers={**z, "Depth": "1"}).text
+    for verb in ("COPY", "MOVE"):
+        r = client.request(verb, "/dav/Documents/Dept", headers={**m, "Destination": "/dav/Documents/Mine"})
+        assert r.status_code == 403
+    assert client.request("DELETE", "/dav/Documents/Dept/", headers=m).status_code == 403
+    assert client.get("/dav/Documents/Mine/Salaries/pay.txt", headers=m).status_code == 404
+    # zoe may: moving takes the rule along
+    assert client.request("MOVE", "/dav/Documents/Dept", headers={**z, "Destination": "/dav/Documents/Team"}).status_code == 201
+    assert client.get("/dav/Documents/Team/Salaries/pay.txt", headers=m).status_code == 404
+    assert client.get("/dav/Documents/Team/Salaries/pay.txt", headers=z).content == b"1"
+    # a folder can't be replaced by something inside it (that deleted everything)
+    r = client.request("MOVE", "/dav/Documents/Team/plan.txt", headers={**z, "Destination": "/dav/Documents/Team"})
+    assert r.status_code == 409 and client.get("/dav/Documents/Team/plan.txt", headers=z).status_code == 200
+    # replacing (Overwrite: T) puts the old one in the recycle bin
+    assert client.put("/dav/Documents/a.txt", content=b"old", headers=z).status_code == 201
+    assert client.put("/dav/Documents/b.txt", content=b"new", headers=z).status_code == 201
+    assert client.request("MOVE", "/dav/Documents/b.txt", headers={**z, "Destination": "/dav/Documents/a.txt"}).status_code == 204
+    assert client.get("/dav/Documents/a.txt", headers=z).content == b"new"
+    assert "a.txt" in [i["name"] for i in client.get("/dav/?recycle=list", headers=z).json()["items"]]
+    # a deleted folder: the files inside count as deleted now and keep their date
+    root = client.app.state.nas.files._root(doc["volume"])
+    plan = os.path.join(root, doc["folder"].strip("/"), "Team", "plan.txt")
+    os.utime(plan, (1e9, 1e9))
+    d = client.request("DELETE", "/dav/Documents/Team/", headers=z)
+    volume, vid = urllib.parse.unquote(d.headers["X-Talon-Recycled"]).split("/", 1)
+    binned = os.path.join(root, vid, "plan.txt")
+    assert os.stat(binned).st_mtime == 1e9 and os.stat(binned).st_ctime > 1e9
+    # the same name deleted twice: both come back under their own name
+    assert client.put("/dav/Documents/n.txt", content=b"1", headers=z).status_code == 201
+    assert client.request("DELETE", "/dav/Documents/n.txt", headers=z).status_code == 204
+    assert client.put("/dav/Documents/n.txt", content=b"2", headers=z).status_code == 201
+    d = client.request("DELETE", "/dav/Documents/n.txt", headers=z)
+    volume, vid = urllib.parse.unquote(d.headers["X-Talon-Recycled"]).split("/", 1)
+    assert client.post("/dav/?recycle=restore", json={"items": [{"volume": volume, "id": vid}]}, headers=z).json() == {"restored": 1}
+    assert client.get("/dav/Documents/n.txt", headers=z).content == b"2"
+
+
+def test_webdav_names_with_percent_signs(client):
+    client.post("/api/services/webdav/enable")
+    h = _auth()
+    # the name really is "My%20Doc.pdf" (e.g. a download saved over SMB)
+    assert client.put("/dav/Documents/My%2520Doc.pdf", content=b"d", headers=h).status_code == 201
+    listing = client.request("PROPFIND", "/dav/Documents/", headers={**h, "Depth": "1"}).text
+    assert "/dav/Documents/My%2520Doc.pdf" in listing
+    assert client.get("/dav/Documents/My%2520Doc.pdf", headers=h).content == b"d"
+    assert client.request("MOVE", "/dav/Documents/My%2520Doc.pdf",
+                          headers={**h, "Destination": "/dav/Documents/100%2525.pdf"}).status_code == 201
+    assert client.get("/dav/Documents/100%2525.pdf", headers=h).content == b"d"
+
+
+def test_a_changed_user_signs_in_again_at_once(client):
+    client.post("/api/services/webdav/enable")
+    assert client.post("/api/users", json={"name": "zoe", "password": "longenough1"}).status_code == 200
+    z = _auth("zoe", "longenough1")
+    assert client.request("PROPFIND", "/dav/", headers={**z, "Depth": "0"}).status_code == 207
+    assert client.put("/api/users/zoe", json={"password": "longenough2"}).status_code == 200
+    assert client.request("PROPFIND", "/dav/", headers={**z, "Depth": "0"}).status_code == 401
+    z2 = _auth("zoe", "longenough2")
+    assert client.request("PROPFIND", "/dav/", headers={**z2, "Depth": "0"}).status_code == 207
+    assert client.delete("/api/users/zoe").status_code == 200
+    assert client.request("PROPFIND", "/dav/", headers={**z2, "Depth": "0"}).status_code == 401

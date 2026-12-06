@@ -162,11 +162,20 @@ def real_ip(request) -> str:
     so nobody on the internet can pretend to be someone else."""
     peer = request.client.host if request.client else ""
     if peer and _proxy(peer):
-        fwd = request.headers.get("cf-connecting-ip") or \
-            (request.headers.get("x-forwarded-for") or "").split(",")[0]
-        fwd = fwd.strip()
-        if fwd and len(fwd) <= 45 and all(c in "0123456789abcdefABCDEF.:" for c in fwd):
-            return fwd
+        def ok(a: str) -> bool:
+            return bool(a) and len(a) <= 45 and all(c in "0123456789abcdefABCDEF.:" for c in a)
+        cf = (request.headers.get("cf-connecting-ip") or "").strip()
+        if ok(cf):
+            return cf
+        # each proxy adds the address it got the request from at the end; what comes
+        # before may be made up by the visitor. So the last address that is not a
+        # proxy of the home network (nginx, Caddy, Traefik, a Docker bridge) is theirs.
+        hops = [h.strip() for h in (request.headers.get("x-forwarded-for") or "").split(",") if h.strip()]
+        for h in reversed(hops):
+            if ok(h) and not _proxy(h):
+                return h
+        if hops and ok(hops[-1]):
+            return hops[-1]
     return peer or "?"
 
 

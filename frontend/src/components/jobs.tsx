@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, Loader2, XCircle } from "lucide-react";
-import { api } from "../lib/api";
+import { api, type ApiError } from "../lib/api";
 import { cx } from "../lib/format";
 import { useFollow } from "../lib/hooks";
 import type { Job } from "../lib/types";
-import { Button, Callout, Modal, Progress } from "./ui";
+import { Button, Callout, LoadError, Modal, Progress } from "./ui";
 
 /** A job's log: the steps it declared ("STEPS [...]"), the running one ("STEP n detail") and the rest (Details). */
 export function parseJob(log: string[]) {
@@ -110,14 +110,17 @@ function Details({ text }: { text: string }) {
 
 /** A background storage job (create RAID, create volume, …): its steps as they run, then the result. */
 export function JobDialog({ jobId, onClose }: { jobId: string | null; onClose: () => void }) {
-  const { data } = useQuery({
+  const { data, error } = useQuery({
     queryKey: ["job", jobId],
     queryFn: () => api.get<Job>(`/jobs/${jobId}`),
     enabled: !!jobId,
-    refetchInterval: (q) => (q.state.data && ["success", "error"].includes(q.state.data.status) ? false : 800),
+    // a job Talon no longer knows (it restarted since) is not asked for again
+    retry: (n, e) => (e as ApiError).status !== 404 && n < 2,
+    refetchInterval: (q) => ((q.state.data && ["success", "error"].includes(q.state.data.status)) || (q.state.error as ApiError | null)?.status === 404 ? false : 800),
     // keep asking while the tab is in the background, so it finishes without being looked at
     refetchIntervalInBackground: true,
   });
+  const gone = (error as ApiError | null)?.status === 404;
   const done = data && ["success", "error"].includes(data.status);
   // when a job ends, refresh everything it may have changed (disks, RAID, volumes, ...)
   const qc = useQueryClient();
@@ -132,18 +135,25 @@ export function JobDialog({ jobId, onClose }: { jobId: string | null; onClose: (
       description={data?.status === "success" ? "Done" : data?.status === "error" ? "Something went wrong" : "You can close this window; the task keeps running."}
       icon={
         <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 dark:bg-white/5">
-          {!done && <Loader2 className="size-5 animate-spin text-brand-500" />}
+          {!done && !gone && <Loader2 className="size-5 animate-spin text-brand-500" />}
           {data?.status === "success" && <CheckCircle2 className="size-5 text-emerald-500" />}
           {data?.status === "error" && <XCircle className="size-5 text-rose-500" />}
         </div>
       }
       footer={
-        <Button variant={done ? "primary" : "secondary"} onClick={onClose}>
-          {done ? "Done" : "Run in background"}
+        <Button variant={done || gone ? "primary" : "secondary"} onClick={onClose}>
+          {done || gone ? "Close" : "Run in background"}
         </Button>
       }
     >
-      <JobProgress job={data} />
+      {gone ? (
+        <Callout tone="warning">This task is no longer kept (Talon restarted since, or it is too old). Activity shows how it went.</Callout>
+      ) : (
+        <>
+          {error && !data && <LoadError error={error} className="mb-3" />}
+          <JobProgress job={data} />
+        </>
+      )}
     </Modal>
   );
 }

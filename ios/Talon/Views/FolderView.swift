@@ -97,8 +97,11 @@ struct FolderView: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle(title)
+        .navigationTitle(selecting ? selectTitle : title)
         .navigationBarTitleDisplayMode(path.isEmpty ? .large : .inline)
+        // while selecting, the actions take the bottom: the tab bar would cover most of them
+        .toolbar(selecting ? .hidden : .visible, for: .tabBar)
+        .navigationBarBackButtonHidden(selecting)
         .searchable(text: $query, prompt: path.isEmpty ? "Search all files" : "Search in \(title)")
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
@@ -158,7 +161,13 @@ struct FolderView: View {
         actionsLayer
         .quickLookPreview($preview)
         .fullScreenCover(item: $viewer) { v in
-            ImageViewer(items: v.items, index: v.start)
+            ImageViewer(items: v.items, index: v.start) { item, ref in
+                if let ref { undo = (item.name, ref) }
+                Task {
+                    await load()
+                    if showsBin { await countBin() }
+                }
+            }
                 .environment(\.dav, dav)
                 .modifier(ClearCover())
         }
@@ -189,7 +198,7 @@ struct FolderView: View {
 
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
-        if showsBin {
+        if showsBin && !selecting {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { help = true } label: { Image(systemName: "questionmark.circle") }
                     .accessibilityLabel("Help")
@@ -197,6 +206,12 @@ struct FolderView: View {
             ToolbarItem(placement: .navigationBarTrailing) { binButton }
         }
         if inShare && selecting {
+            ToolbarItem(placement: .navigationBarLeading) {
+                let all = Set((items ?? []).map(\.id))
+                Button(!all.isEmpty && selection == all ? "Deselect All" : "Select All") {
+                    selection = selection == all ? [] : all
+                }
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button("Done") { selecting = false; selection = [] }.fontWeight(.semibold)
             }
@@ -231,6 +246,10 @@ struct FolderView: View {
     private var canSelect: Bool {
         guard let items, !items.isEmpty else { return false }
         return uploading == nil
+    }
+
+    private var selectTitle: String {
+        selection.isEmpty ? "Select items" : selection.count == 1 ? "1 selected" : "\(selection.count) selected"
     }
 
     private var deleteManyTitle: String {
@@ -481,6 +500,8 @@ struct FolderView: View {
                     Image(systemName: "folder.fill").foregroundStyle(.tint)
                 }
             }
+            // the same actions as in the folder (not on a shared folder itself)
+            .contextMenu { if item.path.count > 1 { actions(item) } }
         } else {
             Button { Task { await open(item) } } label: {
                 Label {
@@ -492,6 +513,10 @@ struct FolderView: View {
                     FileThumb(item: item)
                 }
             }
+            .contextMenu {
+                Button { Task { await open(item) } } label: { Label("Open", systemImage: "eye") }
+                actions(item)
+            }
         }
     }
 
@@ -500,6 +525,13 @@ struct FolderView: View {
         if let s = item.size { parts.append(ByteCountFormatter.string(fromByteCount: s, countStyle: .file)) }
         if let m = item.modified { parts.append(m.formatted(date: .abbreviated, time: .shortened)) }
         return parts.joined(separator: " · ")
+    }
+
+    /// why a name typed for a new folder or a rename can't be used, or nil
+    static func badName(_ name: String) -> String? {
+        if name.contains("/") { return "A name can't contain \u{201C}/\u{201D}." }
+        if name == "." || name == ".." { return "This name can't be used." }
+        return nil
     }
 
     /// the top level: a whole volume (administrators) or a shared folder
@@ -573,6 +605,8 @@ struct FolderView: View {
             items = try await dav.list(path)
             error = nil
             loadedWith = ObjectIdentifier(dav)
+            // after a change made from the search results: they show it too
+            if searching { await search() }
         } catch {
             // the address in use did not answer: Talon switches to the NAS's other address and
             // this folder loads again over it (the task above); an error only when neither answers
@@ -614,7 +648,12 @@ struct FolderView: View {
 
     private func makeFolder() async {
         let name = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let dav, !name.isEmpty, !name.contains("/") else { return }
+        guard let dav, !name.isEmpty else { return }
+        if let problem = Self.badName(name) { errorAlert = problem; return }
+        if (items ?? []).contains(where: { $0.name == name }) {
+            errorAlert = "Something with this name is already there."
+            return
+        }
         do { try await dav.makeFolder(path + [name]); await load() } catch { show(error) }
     }
 
@@ -771,7 +810,8 @@ struct FolderView: View {
 
     private func rename(_ item: DavItem) async {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let dav, !name.isEmpty, !name.contains("/"), name != item.name else { return }
+        guard let dav, !name.isEmpty, name != item.name else { return }
+        if let problem = Self.badName(name) { errorAlert = problem; return }
         do {
             try await dav.move(item, to: Array(item.path.dropLast()) + [name])
             await load()
@@ -840,10 +880,8 @@ struct FolderView: View {
     /// Saves pictures and videos into the iPhone's photo library.
     private func saveToPhotos(_ list: [DavItem]) async {
         guard let dav, !list.isEmpty else { return }
-        var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .addOnly) }
-        guard status == .authorized || status == .limited else {
-            errorAlert = "Talon may not add to your photos. Allow it under Settings → Talon → Photos."
+        guard await PhotoSaver.allowed() else {
+            errorAlert = PhotoSaver.refused
             return
         }
         working = list.count == 1 ? "Saving \(list[0].name)…" : "Saving \(list.count) items…"
@@ -853,14 +891,7 @@ struct FolderView: View {
             do {
                 let file = try await dav.download(item)
                 defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-                let video = FileThumb.isVideo(item.name)
-                try await PHPhotoLibrary.shared().performChanges {
-                    let r = PHAssetCreationRequest.forAsset()
-                    let o = PHAssetResourceCreationOptions()
-                    o.originalFilename = item.name
-                    r.addResource(with: video ? .video : .photo, fileURL: file, options: o)
-                    if let m = item.modified { r.creationDate = m }
-                }
+                try await PhotoSaver.save(item, file: file)
                 saved += 1
             } catch {
                 show(error)
@@ -974,5 +1005,31 @@ struct PickedFile: Transferable {
         let dest = dir.appendingPathComponent(file.lastPathComponent)
         try FileManager.default.copyItem(at: file, to: dest)
         return PickedFile(url: dest)
+    }
+}
+
+/// Saving pictures and videos from the NAS into the iPhone's photo library.
+enum PhotoSaver {
+    static let refused = "Talon may not add to your photos. Allow it under Settings \u{2192} Talon \u{2192} Photos."
+
+    /// asks the first time; true when Talon may add photos
+    static func allowed() async -> Bool {
+        var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .addOnly) }
+        return status == .authorized || status == .limited
+    }
+
+    /// adds a downloaded file, with its name and date
+    static func save(_ item: DavItem, file: URL) async throws {
+        let video = FileThumb.isVideo(item.name)
+        let name = item.name
+        let date = item.modified
+        try await PHPhotoLibrary.shared().performChanges {
+            let r = PHAssetCreationRequest.forAsset()
+            let o = PHAssetResourceCreationOptions()
+            o.originalFilename = name
+            r.addResource(with: video ? .video : .photo, fileURL: file, options: o)
+            if let date { r.creationDate = date }
+        }
     }
 }

@@ -142,22 +142,22 @@ export default function ActivityPage() {
                   <div className={cx("min-w-0 text-[13px]", open === k ? "break-words whitespace-normal" : "truncate")} title={e.message}>
                     {e.message}
                   </div>
-                  <div className="col-start-2 truncate text-xs text-zinc-500 sm:col-start-auto" title={who}>
-                    {who}
-                    <span className="sm:hidden"> · {when(e.ts)}</span>
+                  {/* Details stays visible when the rest of the line is cut short */}
+                  <div className="col-start-2 flex min-w-0 gap-1 text-xs text-zinc-500 sm:col-start-auto">
+                    <span className="truncate" title={who}>
+                      {who}
+                      <span className="sm:hidden"> · {when(e.ts)}</span>
+                    </span>
                     {e.job && (
-                      <>
-                        {" · "}
-                        <button
-                          className="font-medium text-brand-600 hover:underline dark:text-brand-400"
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            setJob(e.job!);
-                          }}
-                        >
-                          Details
-                        </button>
-                      </>
+                      <button
+                        className="shrink-0 font-medium text-brand-600 hover:underline dark:text-brand-400"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setJob(e.job!);
+                        }}
+                      >
+                        · Details
+                      </button>
                     )}
                   </div>
                   <div className="tabular hidden text-right text-xs text-zinc-500 sm:block" title={ago(e.ts)}>

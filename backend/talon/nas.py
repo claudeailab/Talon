@@ -1108,7 +1108,15 @@ class Nas:
         if data.get("password"):
             self._check_password(data["password"])
             self.p.set_password(name, data["password"])
+        self._user_changed(name)
         self.state.log_activity(actor, f"Updated user {name}")
+
+    #: set by the app: WebDAV forgets the user's cached sign-in (password, disabled, deleted)
+    on_user_changed = None
+
+    def _user_changed(self, name: str) -> None:
+        if self.on_user_changed:
+            self.on_user_changed(name)
 
     def delete_user(self, name: str, actor: str) -> None:
         u = self._user(name)
@@ -1119,6 +1127,7 @@ class Nas:
         if u["admin"] and not u["disabled"] and self.entra_users.web_access_count() <= 1:
             raise UserError("At least one user must be able to sign in to the web interface")
         self.p.delete_user(name)
+        self._user_changed(name)
 
         def upd(d):
             for s in d["shares"].values():

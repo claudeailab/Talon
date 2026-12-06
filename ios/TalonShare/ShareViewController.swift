@@ -71,6 +71,20 @@ final class ShareModel: ObservableObject {
 
     func cancel() { finish(true) }
 
+    /// a new folder here, opened at once
+    func makeFolder(_ name: String) async {
+        guard let client, !path.isEmpty else { return }
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return }
+        if n.contains("/") { error = "A name can't contain \u{201C}/\u{201D}."; return }
+        do {
+            try await client.makeFolder(path + [n])
+            await open(path + [n])
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     func save() async {
         guard let client, !path.isEmpty, stage == .browsing else { return }
         // at once, so a second tap on Save does nothing
@@ -156,6 +170,8 @@ final class ShareModel: ObservableObject {
 
 struct ShareView: View {
     @ObservedObject var model: ShareModel
+    @State private var naming = false
+    @State private var newName = ""
 
     var body: some View {
         NavigationStack {
@@ -202,6 +218,9 @@ struct ShareView: View {
                         } label: {
                             Label(model.path.count == 1 ? "Shared folders" : model.path[model.path.count - 2], systemImage: "chevron.left")
                         }
+                        Button { newName = ""; naming = true } label: {
+                            Label("New folder", systemImage: "folder.badge.plus")
+                        }
                     }
                     ForEach(model.folders) { f in
                         Button {
@@ -222,6 +241,11 @@ struct ShareView: View {
                 }
             }
             .overlay { if model.loading { ProgressView() } }
+            .alert("New folder", isPresented: $naming) {
+                TextField("Name", text: $newName)
+                Button("Create") { Task { await model.makeFolder(newName) } }
+                Button("Cancel", role: .cancel) {}
+            }
         }
     }
 

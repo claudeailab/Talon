@@ -116,7 +116,7 @@ export const GUIDE: Topic[] = [
               "**Phone uploads** (while WebDAV is on): who is sending files to the NAS right now.",
             ],
           },
-          { p: "**Arrange the cards**: click **···** next to **Dashboard** in the menu, then **Customize dashboard**. Drag a card anywhere on the grid, also lower down to leave space above it; a highlighted box shows where it will land. Only the card you drag moves: dropped on empty space it goes there, dropped on another card the two swap places (the card shows **Swap with …**), and over several cards the drop is refused and it goes back. Drag a card's right edge to make it wider or narrower (not into another card). Every card is always as tall as its content, and the cards below move up, so there is no empty space. **✕** hides a card; **Add card** or the **···** menu brings it back. **Done** saves the layout for your user, on the NAS, so it follows you to every browser; **Cancel** or Esc leaves it as it was. On narrow screens the cards stack in the same order." },
+          { p: "**Arrange the cards**: click **···** next to **Dashboard** in the menu, then **Customize dashboard**. Drag a card anywhere on the grid, also lower down to leave space above it; a highlighted box shows where it will land. Only the card you drag moves: dropped on empty space it goes there, dropped on another card the two swap places (the card shows **Swap with …**), and over several cards the drop is refused and it goes back. Drag a card's right edge to make it wider or narrower (not into another card). Every card is always as tall as its content, and the cards below move up, so there is no empty space. **✕** hides a card; **Add card** or the **···** menu brings it back. **Done** saves the layout for your user, on the NAS, so it follows you to every browser; **Cancel** or Esc leaves it as it was. On narrow screens the cards stack in the same order, and **Customize dashboard** is available only on a wider window." },
           { p: "**Auto arrange** (in the **···** menu, or at the bottom while customizing) tidies everything up for you: the CPU, Memory, Network and Disk activity cards in one even row on top, Storage and Disks in a wide column, and System, Services and Phone uploads beside them. Cards side by side with nearly the same height are evened up, and there are no gaps. Hidden cards stay hidden." },
           { p: "Issues appear in the **bell** next to the Talon logo, with a red count. Each one shows since when it exists and a button that takes you to the fix, for example **Install** or **Replace disk**." },
           { p: "**History**: tap the CPU, Memory, Network or Disk activity card, or **History** on the Storage card, to see the last hour, 24 hours, 7 days, 30 days or year, with the average and the peak. Disk activity also shows each disk's temperature; Storage shows how fast each volume grows and when it will be full. Talon keeps a year of history, about 1 MB." },
@@ -147,7 +147,7 @@ export const GUIDE: Topic[] = [
         id: "tests",
         title: "Self-tests",
         blocks: [
-          { p: "In **S.M.A.R.T. details**, click **Run short test** (a few minutes) or **Run extended test** (several hours). The result appears in the **Self-test log**." },
+          { p: "In **S.M.A.R.T. details**, click **Run short test** (a few minutes) or **Run extended test** (several hours). The result appears in the **Self-test log**; the window keeps it up to date while it is open." },
         ],
       },
       {
@@ -221,7 +221,7 @@ export const GUIDE: Topic[] = [
               "**Delete RAID**: only possible after its volume is deleted.",
             ],
           },
-          { p: "A disk can be taken out of an array only when that is safe and useful: a **hot spare**, a **failed** disk, an extra mirror of a RAID 1, or a disk whose S.M.A.R.T. health is failing (a hot spare then takes over). Point at it under **Disks** on the array's card and click its remove button. Healthy disks stay in, and nothing can be taken out while the array builds, rebuilds or checks itself; to replace or expand, use **Add disk**." },
+          { p: "A disk can be taken out of an array only when that is safe and useful: a **hot spare**, a **failed** disk, an extra mirror of a RAID 1, or a disk whose S.M.A.R.T. health is failing (a hot spare then takes over). Point at it under **Disks** on the array's card (on a touch screen the button is always there) and click its remove button. Healthy disks stay in, and nothing can be taken out while the array builds, rebuilds or checks itself; to replace or expand, use **Add disk**." },
           { p: "After **Expand capacity** finishes, use **Expand filesystem** on the [Volumes](/volumes) page so the volume can use the new space." },
         ],
       },
@@ -296,7 +296,7 @@ export const GUIDE: Topic[] = [
               "**⋯ → Browse files** opens the volume on the [Browser](/browser) page.",
               "**Change size** grows or shrinks a volume that shares a RAID array (see above).",
               "**Expand filesystem** appears on a volume that takes a whole RAID array after the array has grown.",
-              "**Delete volume** erases everything on it.",
+              "**Delete volume** erases everything on it. Delete its shared folders first.",
             ],
           },
           { p: "Next step: share folders on the volume. See [Shared Folders](" + t("shares") + ")." },
@@ -351,7 +351,7 @@ export const GUIDE: Topic[] = [
         blocks: [
           {
             list: [
-              "**Previous versions**: in a file's **⋯** menu. When a backup from OneDrive replaced the file, the old copies are listed with their date. **Download** one, or **Restore** it: the current file then becomes a previous version, so nothing is lost.",
+              "**Previous versions**: in a file's **⋯** menu, or above the list when one file is selected. When a backup from OneDrive replaced the file, the old copies are listed with their date. **Download** one, or **Restore** it: the current file then becomes a previous version, so nothing is lost.",
               "**Recycle bin**: the button above the file list of a volume. It lists files deleted in the Browser, from Windows or macOS (in shared folders with the recycle bin turned on) and by a OneDrive task (a backup from OneDrive or a two-way sync), with where they were, who deleted them and when. Select files and click **Restore**, or **Restore** one; a file whose name is taken again is restored as \"name (restored)\". **Empty recycle bin** deletes everything in it for good.",
             ],
           },
@@ -365,7 +365,7 @@ export const GUIDE: Topic[] = [
         blocks: [
           {
             list: [
-              "**Upload**: click **Upload**, or drag files from your computer onto the list. Progress is shown at the bottom right.",
+              "**Upload**: click **Upload**, or drag files from your computer onto the list. Progress is shown at the bottom right. When a file of that name is already there, choose **Replace** or **Skip**.",
               "**Download**: select files and click **Download**. Several items or a folder download as one zip file.",
             ],
           },
@@ -393,7 +393,7 @@ export const GUIDE: Topic[] = [
           { p: "A folder inside a shared folder can have its own permissions, for example a **Salaries** folder inside **Finance** that only the management group may open." },
           {
             steps: [
-              "In a folder's **⋯** menu, choose **Permissions**.",
+              "In a folder's **⋯** menu, or above the list when one folder is selected, choose **Permissions**.",
               "Choose **Custom**. On the **Users** and **Groups** tabs, give **Read** or **Read & write** to the people who may open it; everyone else gets **No access**.",
               "Click **Save**. The permissions apply to the folder and everything in it, including files added later.",
             ],
@@ -463,12 +463,12 @@ export const GUIDE: Topic[] = [
             steps: [
               "On the [Shared Folders](/shares) page, click **New share**. A short wizard opens.",
               "**Folder**: click a folder to select it; double-click (or click its arrow) to open it and see the folders inside, at any depth (for example Media/Photos). **New folder here** creates one. Only the selected folder is shared, nothing else on the volume.",
-              "**Who can open it**: check the **Name** people see on the network. Under **Users**, give each user **No access**, **Read only** or **Read & write**. Under **Groups**, do the same for a whole group at once; **All users** means every user, also ones added later. Anyone not given access cannot open it. Administrators can always open it.",
+              "**Who can open it**: check the **Name** people see on the network. Under **Users**, give each user **No access**, **Read** or **Read & write**. Under **Groups**, do the same for a whole group at once; **All users** means every user, also ones added later. Anyone not given access cannot open it. Administrators can always open it.",
               "**Done**: check the summary and click **Share <name>**.",
             ],
           },
           { img: "new-share", alt: "New shared folder wizard" },
-          { p: "Guest access, groups, NFS and Time Machine are off. Turn them on later with **Edit** (options below)." },
+          { p: "Guest access, NFS and Time Machine are off. Turn them on later with **Edit** (options below)." },
         ],
       },
       {
@@ -623,13 +623,13 @@ export const GUIDE: Topic[] = [
               "On the [Users & Groups](/users) page, click **Add user**.",
               "Enter a **User name**, optionally a **Full name**, and a **Password** twice. This password is also used to open shared folders.",
               "Turn on **Administrator** only for people who should manage the NAS in Talon. Administrators can open every shared folder and volume.",
-              "Under **Shared folders**, choose **Read only** or **Read & write** for each shared folder this user may open; the others stay **No access**.",
+              "Under **Shared folders**, choose **Read** or **Read & write** for each shared folder this user may open; the others stay **No access**. Access the user already gets through a group shows under the folder's name.",
               "Click **Create user**.",
             ],
           },
           { p: "A user who is not an administrator sees only the shared folders given to them (on the [Shared Folders](/shares) page, or through a group), over Windows and Mac file sharing, WebDAV and the iPhone app. A new shared folder starts with no user access." },
           { img: "users", alt: "Users and groups" },
-          { p: "In a user's **⋯** menu you can **Edit** them (name and password), **Disable** or **Enable** them and **Delete** them. Files a deleted user created stay on the volumes." },
+          { p: "In a user's **⋯** menu you can **Edit** them (full name, password, groups and shared folders; the user name cannot be changed), **Disable** or **Enable** them and **Delete** them. Files a deleted user created stay on the volumes." },
           { p: "At least one user must always be able to sign in to the web interface: a local administrator or an Entra ID user with web access. The sign-in page shows the user name and password only while an enabled local administrator exists." },
         ],
       },
@@ -960,7 +960,7 @@ export const GUIDE: Topic[] = [
         title: "Activity log",
         blocks: [
           { img: "activity", alt: "Activity" },
-          { p: "The [Activity](/activity) page lists everything that happens in Talon, one line per event: every change made in the web interface, sign-ins, OneDrive and scheduled task runs with their results, alerts and emails, updates and restarts, with who did it and when. The number of events is shown next to the page title. **Details** next to a background task, such as creating a RAID array or wiping a disk, shows each step it ran, also after a restart." },
+          { p: "The [Activity](/activity) page lists everything that happens in Talon, one line per event: every change made in the web interface, sign-ins, OneDrive and scheduled task runs with their results, alerts and emails, updates and restarts, with who did it and when. The number of events is shown under the page title. **Details** next to a background task, such as creating a RAID array or wiping a disk, shows each step it ran, also after a restart." },
           { p: "It also shows the **system logs**: what the operating system and its services wrote to the system journal, such as Samba, NFS, SSH, disks (S.M.A.R.T. and RAID), the kernel and Talon's own service. **Everything** shows both, newest first." },
           { p: "Choose what to show in the first list: **Everything**, **All Talon activity** or one kind of operation (for example OneDrive or Scheduled; **WebDAV & iPhone app** shows uploads, failed sign-ins and changes made from phones and WebDAV apps), or **All system logs** or one service (for example Samba when a computer cannot connect to a shared folder). Show **Warnings and errors** or **Errors only**, and **Search** for words. Tap an entry to read it in full; **Newer** and **Older** page through the list, and **Per page** sets how many entries a page shows (10 by default). The newest 20,000 Talon entries are kept." },
         ],
@@ -983,7 +983,7 @@ export const GUIDE: Topic[] = [
           {
             list: [
               "**How often to check**: every hour up to every week, or **Never** to check only with **Check now**. Talon checks every 6 hours by default, the system once a day.",
-              "**Install automatically**: for Talon **Off** or **On**; for the system **Off**, **Security** or **All** (with an email when something was installed or failed, once email is set up). **Install at** sets the time for each, 03:00 by default; if the NAS is off then, or a backup, virus scan or script is running, it installs once they are done, up to three hours later ([Scheduled → Rules](/scheduled?tab=rules)). At that time Talon first asks GitHub for the newest version, whatever **How often to check** is set to; if the install cannot start, that is in [Activity](/activity) and it is tried again the next night. For the system, **Restart after updates** restarts the NAS after them, only when one of them needs it, and once the backups, virus scans and scripts running then are done. Under it, **Last run** says what the last night installed, that there was nothing to install, or why it failed, and **Next run** when it runs again; each run is also in [Activity](/activity). Click **Save** under each card to keep your changes.",
+              "**Install automatically**: for Talon **Off** or **On**; for the system **Off**, **Security** or **All** (with an email when something was installed or failed, once email is set up). **Install at** sets the time for each, 03:00 by default; if the NAS is off then, or a backup, virus scan or script is running, it installs once they are done, up to three hours later (two hours with **Restarts and updates wait for running jobs** off, [Scheduled → Rules](/scheduled?tab=rules)). At that time Talon first asks GitHub for the newest version, whatever **How often to check** is set to; if the install cannot start, that is in [Activity](/activity) and it is tried again the next night. For the system, **Restart after updates** restarts the NAS after them, only when one of them needs it, and once the backups, virus scans and scripts running then are done. Under it, **Last run** says what the last night installed, that there was nothing to install, or why it failed, and **Next run** when it runs again; each run is also in [Activity](/activity). Click **Save** under each card to keep your changes.",
             ],
           },
         ],

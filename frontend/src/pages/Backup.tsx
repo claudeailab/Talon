@@ -30,7 +30,7 @@ type Task = {
   snapshots: { name: string; at: number | null }[];
   /** how full the backup disk is: now while connected, else as after the last run */
   usage: { used: number; total: number } | null;
-  progress: { state: "idle" | "running" | "success" | "error" | "stopped"; share?: string; index?: number; total?: number; percent?: number; speed?: number | null };
+  progress: { state: "idle" | "running" | "success" | "error" | "stopped"; share?: string; index?: number; total?: number; percent?: number; speed?: number | null; error?: string };
 };
 type Blank = { disk: string; name: string; media: string; size: number; kind: string; state: "Empty" | "Has data" | "Old RAID" };
 /** a whole volume (no folders) or folders on it */
@@ -145,6 +145,7 @@ function TaskCard({ t, onEdit, backupDir }: { t: Task; onEdit: () => void; backu
   const [log, setLog] = useState(false);
   const [rename, setRename] = useState(false);
   const running = t.progress.state === "running";
+  const preparing = running && t.progress.share === PREPARING;
   return (
     <Card className={ITEM_CARD}>
       <div className={ITEM_WRAP}>
@@ -190,6 +191,8 @@ function TaskCard({ t, onEdit, backupDir }: { t: Task; onEdit: () => void; backu
             </div>
           )}
           {running && <RunProgress p={t.progress} />}
+          {/* e.g. the disk could not be prepared (a failed run shows under Last backup) */}
+          {t.progress.state === "error" && t.progress.error && t.progress.error !== t.last?.error && <Callout tone="danger">{t.progress.error}</Callout>}
           <Details>
             {!running && (
               <Detail label="Last backup">
@@ -222,9 +225,12 @@ function TaskCard({ t, onEdit, backupDir }: { t: Task; onEdit: () => void; backu
 
         <div className="flex flex-wrap items-center gap-2">
           {running ? (
-            <Button size="sm" icon={<Square className="size-3.5" />} loading={stop.isPending} onClick={() => stop.mutate()}>
-              Stop
-            </Button>
+            // preparing (formatting) the disk cannot be stopped
+            !preparing && (
+              <Button size="sm" icon={<Square className="size-3.5" />} loading={stop.isPending} onClick={() => stop.mutate()}>
+                Stop
+              </Button>
+            )
           ) : (
             <Button size="sm" variant="primary" icon={<Play className="size-3.5" />} disabled={!t.connected} loading={run.isPending} onClick={() => run.mutate()}>
               Back up now
@@ -262,7 +268,7 @@ function TaskCard({ t, onEdit, backupDir }: { t: Task; onEdit: () => void; backu
 
       {rename && <RenameDisk t={t} onClose={() => setRename(false)} />}
       {restore && t.disk && (
-        <Modal open onClose={() => setRestore(false)} title="Restore" description="Choose a version; it opens in Files, where you can copy back a file, a folder or everything">
+        <Modal open onClose={() => setRestore(false)} title="Restore" description="Choose a version; it opens in the Browser, where you can copy back a file, a folder or everything">
           <div className="flex flex-wrap gap-2">
             {t.snapshots.map((s) => (
               <Button
@@ -291,18 +297,24 @@ function TaskCard({ t, onEdit, backupDir }: { t: Task; onEdit: () => void; backu
   );
 }
 
+/** the backend's phase while it erases and formats a new backup disk */
+const PREPARING = "Preparing the disk";
+
 /** Which folder is being copied, how far the run is and how fast it goes. */
 function RunProgress({ p }: { p: Task["progress"] }) {
   return (
     <div>
       <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[13px]">
         <span className="min-w-0 break-words">
-          <span className="font-medium">Backing up {p.share}</span>
-          <span className="text-zinc-500">
-            {" "}
-            · {(p.index ?? 0) + 1} of {p.total}
-            {p.speed ? ` · ${rate(p.speed)}` : ""}
-          </span>
+          {/* before the folders are counted (or while the disk is prepared): just what it does */}
+          <span className="font-medium">{p.total ? `Backing up ${p.share}` : p.share || "Starting"}</span>
+          {!!p.total && (
+            <span className="text-zinc-500">
+              {" "}
+              · {(p.index ?? 0) + 1} of {p.total}
+              {p.speed ? ` · ${rate(p.speed)}` : ""}
+            </span>
+          )}
         </span>
         <span className="tabular shrink-0 text-zinc-500">{Math.round(p.percent ?? 0)}%</span>
       </div>
@@ -559,7 +571,21 @@ function Wizard({ info, task, onClose }: { info: Info; task: Task | null; onClos
 /** Whole volumes, or folders on them, with their sizes and the total. */
 function SourcePicker({ volumes, sel, onChange }: { volumes: VolumeSrc[]; sel: Record<string, "all" | string[]>; onChange: (s: Record<string, "all" | string[]>) => void }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
-  if (!volumes.length) return <Callout tone="info">Create a volume first.</Callout>;
+  // chosen before but gone now (a volume or folder deleted or renamed): shown so they can be unticked
+  const gone: { volume: string; folder?: string }[] = [];
+  for (const [vol, s] of Object.entries(sel)) {
+    const v = volumes.find((x) => x.volume === vol);
+    if (!v) {
+      if (s === "all" || s.length) gone.push({ volume: vol });
+    } else if (s !== "all") s.filter((f) => !v.folders.some((x) => x.name === f)).forEach((f) => gone.push({ volume: vol, folder: f }));
+  }
+  const drop = (g: { volume: string; folder?: string }) => {
+    const next = { ...sel };
+    if (g.folder) next[g.volume] = (next[g.volume] as string[]).filter((f) => f !== g.folder);
+    else delete next[g.volume];
+    onChange(next);
+  };
+  if (!volumes.length && !gone.length) return <Callout tone="info">Create a volume first.</Callout>;
   const size = (v: VolumeSrc, f: string) => v.folders.find((x) => x.name === f)?.size ?? 0;
   const total = volumes.reduce((sum, v) => {
     const s = sel[v.volume];
@@ -622,6 +648,22 @@ function SourcePicker({ volumes, sel, onChange }: { volumes: VolumeSrc[]; sel: R
           );
         })}
       </div>
+      {gone.length > 0 && (
+        <div className="mt-2 overflow-hidden rounded-xl ring-1 ring-amber-200 ring-inset dark:ring-amber-400/20">
+          {gone.map((g) => (
+            <button
+              key={`${g.volume}/${g.folder ?? ""}`}
+              type="button"
+              onClick={() => drop(g)}
+              className="flex w-full items-center gap-3 px-3 py-2 text-left text-[13.5px] hover:bg-zinc-50 dark:hover:bg-white/[0.03]"
+            >
+              {box("on")}
+              <span className="min-w-0 break-words">{g.folder ? `${g.volume} / ${g.folder}` : g.volume}</span>
+              <span className="ml-auto shrink-0 text-xs text-amber-600 dark:text-amber-400">not available</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="mt-2 text-xs text-zinc-500">{bytes(total)} selected</div>
     </div>
   );

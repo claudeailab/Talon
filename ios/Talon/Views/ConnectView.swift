@@ -34,7 +34,11 @@ struct ConnectView: View {
             } header: {
                 Text("NAS address")
             } footer: {
-                Text("The address you open Talon with in a browser. If a sign-in page comes first, the app shows it when it is needed.")
+                if Account.normalize(server)?.scheme?.lowercased() == "http" {
+                    Text(Account.plainText).foregroundStyle(.orange)
+                } else {
+                    Text("The address you open Talon with in a browser. If a sign-in page comes first, the app shows it when it is needed.")
+                }
             }
             Section {
                 TextField("User name", text: $user)

@@ -36,7 +36,7 @@ import { ago, bytes, cx, dateTime } from "../lib/format";
 import { useAction } from "../lib/hooks";
 import { FolderPermsDialog } from "../components/folderperms";
 import { JobDialog } from "../components/jobs";
-import { Button, Card, ConfirmDialog, Empty, Field, IconButton, Input, Menu, MenuItem, Modal, PageHeader, PageLoader, Progress, Select } from "../components/ui";
+import { Button, Card, ConfirmDialog, Empty, Field, IconButton, Input, LoadError, Menu, MenuItem, Modal, PageHeader, PageLoader, Progress, Select, useToast } from "../components/ui";
 
 type Item = { name: string; folder: boolean; size: number; modified: number; count: number | null; custom?: boolean };
 type Listing = { volume: string; path: string; items: Item[] };
@@ -46,7 +46,35 @@ function LocIcon({ kind, className }: { kind: Loc["kind"]; className?: string })
   const C = kind === "onedrive" ? Cloud : kind === "usb" ? Usb : kind === "disk" ? HardDrive : Database;
   return <C className={className} />;
 }
-type Upload = { id: number; name: string; size: number; sent: number; status: "waiting" | "uploading" | "done" | "error"; error?: string };
+type Upload = { id: number; name: string; size: number; sent: number; status: "waiting" | "uploading" | "done" | "error" | "skipped"; error?: string };
+
+/**
+ * Downloads in a hidden frame: a file arrives as a download and the page stays; a refusal
+ * (the file is gone, no permission) loads in the frame instead, and its message is shown.
+ */
+function fetchDownload(url: string, onError: (msg: string) => void) {
+  const f = document.createElement("iframe");
+  f.hidden = true;
+  f.onload = () => {
+    let text = "";
+    try {
+      text = f.contentDocument?.body?.textContent?.trim() ?? "";
+    } catch {
+      return;                                          // another site (OneDrive) serves the file
+    }
+    if (!text) return;                                 // a download leaves the frame empty
+    let msg = "The download failed";
+    try {
+      msg = JSON.parse(text).detail ?? msg;
+    } catch {
+      /* keep the general message */
+    }
+    onError(String(msg));
+  };
+  f.src = url;
+  document.body.appendChild(f);
+  setTimeout(() => f.remove(), 60_000);
+}
 
 const join = (a: string, b: string) => (a ? `${a}/${b}` : b);
 
@@ -83,6 +111,7 @@ function FileIcon({ item, thumb }: { item: Item; thumb?: string }) {
 
 export default function FilesPage() {
   const qc = useQueryClient();
+  const toast = useToast();
   const locs = useQuery({ queryKey: ["file-locations"], queryFn: () => api.get<Loc[]>("/files/locations"), refetchInterval: 15000 });
   const params = new URLSearchParams(location.search);
   const [volume, setVolume] = useState(params.get("volume") ?? "");
@@ -152,9 +181,7 @@ export default function FilesPage() {
   };
   const download = (rels: string[]) => {
     const q = new URLSearchParams([["volume", volume], ...rels.map((r) => ["item", r] as [string, string])]);
-    const a = document.createElement("a");
-    a.href = `/api/files/download?${q}`;
-    a.click();
+    fetchDownload(`/api/files/download?${q}`, (msg) => toast("error", msg));
   };
 
   const remove = useAction(() => api.post<{ deleted: number }>("/files/delete", { volume, items: target }), {
@@ -168,6 +195,43 @@ export default function FilesPage() {
   });
 
   /* ---------------------------------------------------------------- uploads */
+  type Dest = { volume: string; path: string };
+  /** files whose name is already taken: Replace or Skip */
+  const [taken, setTaken] = useState<{ dest: Dest; files: { id: number; file: File }[] } | null>(null);
+  const updUpload = (id: number, p: Partial<Upload>) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, ...p } : x)));
+  /** sends one file; "taken" when a file of that name is already there */
+  const send = (id: number, file: File, dest: Dest, overwrite: boolean) =>
+    new Promise<"ok" | "taken" | "error">((resolve) => {
+      updUpload(id, { status: "uploading", sent: 0 });
+      const xhr = new XMLHttpRequest();
+      const q = new URLSearchParams({ volume: dest.volume, path: dest.path, name: file.name, ...(overwrite ? { overwrite: "1" } : {}) });
+      xhr.open("PUT", `/api/files/upload?${q}`);
+      xhr.setRequestHeader("X-Requested-With", "talon");
+      xhr.upload.onprogress = (e) => updUpload(id, { sent: e.loaded });
+      xhr.onload = () => {
+        if (xhr.status === 200) {
+          updUpload(id, { status: "done", sent: file.size });
+          return resolve("ok");
+        }
+        let msg = `HTTP ${xhr.status}`;
+        try {
+          msg = JSON.parse(xhr.responseText).detail ?? msg;
+        } catch {
+          /* keep the status */
+        }
+        if (xhr.status === 400 && !overwrite && msg.endsWith(" already exists")) {
+          updUpload(id, { status: "waiting", sent: 0 });
+          return resolve("taken");
+        }
+        updUpload(id, { status: "error", error: msg });
+        resolve("error");
+      };
+      xhr.onerror = () => {
+        updUpload(id, { status: "error", error: "Connection lost" });
+        resolve("error");
+      };
+      xhr.send(file);
+    });
   const uploadFiles = async (files: FileList | File[]) => {
     const list = Array.from(files);
     if (!list.length || !volume) return;
@@ -175,37 +239,22 @@ export default function FilesPage() {
     const queue: Upload[] = list.map((f, i) => ({ id: base + i, name: f.name, size: f.size, sent: 0, status: "waiting" }));
     setUploads((u) => [...u.filter((x) => x.status === "uploading" || x.status === "waiting"), ...queue]);
     const dest = { volume, path };
+    const clash: { id: number; file: File }[] = [];
     for (let i = 0; i < list.length; i++) {
-      const id = queue[i].id;
-      const upd = (p: Partial<Upload>) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, ...p } : x)));
-      upd({ status: "uploading" });
-      await new Promise<void>((resolve) => {
-        const xhr = new XMLHttpRequest();
-        const q = new URLSearchParams({ volume: dest.volume, path: dest.path, name: list[i].name });
-        xhr.open("PUT", `/api/files/upload?${q}`);
-        xhr.setRequestHeader("X-Requested-With", "talon");
-        xhr.upload.onprogress = (e) => upd({ sent: e.loaded });
-        xhr.onload = () => {
-          if (xhr.status === 200) upd({ status: "done", sent: list[i].size });
-          else {
-            let msg = `HTTP ${xhr.status}`;
-            try {
-              msg = JSON.parse(xhr.responseText).detail ?? msg;
-            } catch {
-              /* keep the status */
-            }
-            upd({ status: "error", error: msg });
-          }
-          resolve();
-        };
-        xhr.onerror = () => {
-          upd({ status: "error", error: "Connection lost" });
-          resolve();
-        };
-        xhr.send(list[i]);
-      });
+      if ((await send(queue[i].id, list[i], dest, false)) === "taken") clash.push({ id: queue[i].id, file: list[i] });
     }
     qc.invalidateQueries({ queryKey: ["files", dest.volume] });
+    if (clash.length) setTaken({ dest, files: clash });
+  };
+  const replaceTaken = async () => {
+    if (!taken) return;
+    setTaken(null);
+    for (const { id, file } of taken.files) await send(id, file, taken.dest, true);
+    qc.invalidateQueries({ queryKey: ["files", taken.dest.volume] });
+  };
+  const skipTaken = () => {
+    taken?.files.forEach(({ id }) => updUpload(id, { status: "skipped" }));
+    setTaken(null);
   };
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -254,6 +303,8 @@ export default function FilesPage() {
 
   const parts = path.split("/").filter(Boolean);
   const selected = [...sel];
+  // the one selected item, for the actions that take a single file or folder
+  const one = selected.length === 1 ? list.data?.items.find((i) => i.name === selected[0]) : undefined;
   const folders = items.filter((i) => i.folder).length;
   const toggle = (name: string) =>
     setSel((s) => {
@@ -296,6 +347,16 @@ export default function FilesPage() {
             {selected.length === 1 && (
               <button className="flex items-center gap-1.5 font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => act(selected, "rename")}>
                 <Pencil className="size-3.5" /> Rename
+              </button>
+            )}
+            {one && !one.folder && here?.kind === "volume" && (
+              <button className="flex items-center gap-1.5 font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => setVersionsOf(join(path, one.name))}>
+                <RotateCcw className="size-3.5" /> Previous versions
+              </button>
+            )}
+            {one && one.folder && here?.kind === "volume" && (
+              <button className="flex items-center gap-1.5 font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => setPermsOf(join(path, one.name))}>
+                <Lock className="size-3.5" /> Permissions
               </button>
             )}
             <button className="flex items-center gap-1.5 font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => act(selected, "move")}>
@@ -360,6 +421,15 @@ export default function FilesPage() {
         {list.isLoading ? (
           <div className="p-8">
             <PageLoader />
+          </div>
+        ) : list.isError ? (
+          <div className="space-y-3 p-5">
+            <LoadError error={list.error} />
+            {path && (
+              <Button size="sm" onClick={() => open("")}>
+                Open the top folder
+              </Button>
+            )}
           </div>
         ) : items.length === 0 ? (
           <Empty icon={<FolderOpen className="size-6" />} title={filter ? "No matches" : "This folder is empty"} text={filter ? "Try another name." : "Drop files here or use Upload."} />
@@ -505,7 +575,7 @@ export default function FilesPage() {
           <span>
             {folders} folder{folders === 1 ? "" : "s"} · {items.length - folders} file{items.length - folders === 1 ? "" : "s"} · {bytes(items.reduce((a, i) => a + i.size, 0))}
           </span>
-          <span className="hidden sm:inline">Drop files here to upload. Double-click a folder to open it.</span>
+          {!touch && <span className="hidden sm:inline">Drop files here to upload. Double-click a folder to open it.</span>}
         </div>
       </Card>
 
@@ -572,6 +642,27 @@ export default function FilesPage() {
           refresh();
         }}
       />
+      <Modal
+        open={!!taken}
+        onClose={skipTaken}
+        size="sm"
+        title={taken?.files.length === 1 ? `${taken.files[0].file.name} is already there` : `${taken?.files.length} files are already there`}
+        footer={
+          <>
+            <Button variant="ghost" onClick={skipTaken}>
+              Skip
+            </Button>
+            <Button variant="primary" onClick={() => void replaceTaken()}>
+              Replace
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-zinc-600 dark:text-zinc-300">
+          {taken && taken.files.length > 1 && <span className="[overflow-wrap:anywhere]">{taken.files.map((t) => t.file.name).join(", ")}. </span>}
+          Replace puts the uploaded {taken?.files.length === 1 ? "file" : "files"} in place of the one{taken?.files.length === 1 ? "" : "s"} on the NAS.
+        </p>
+      </Modal>
       {showBin && <RecycleBin volume={volume} name={here?.name ?? volume} onClose={() => setShowBin(false)} onDone={refresh} />}
       {uploads.length > 0 && <UploadPanel uploads={uploads} where={`${here?.name ?? volume}${path ? "/" + path : ""}`} onClose={() => setUploads((u) => u.filter((x) => x.status === "uploading" || x.status === "waiting"))} />}
     </>
@@ -593,9 +684,12 @@ function VersionsDialog({ volume, path, onClose, onDone }: { volume: string; pat
     { success: "Version restored", invalidate: ["versions"], onSuccess: onDone },
   );
   const name = path.split("/").pop();
+  const toast = useToast();
   return (
     <Modal open onClose={onClose} title="Previous versions" description={name} footer={<Button onClick={onClose}>Close</Button>}>
-      {!q.data ? (
+      {q.isError ? (
+        <LoadError error={q.error} />
+      ) : !q.data ? (
         <div className="py-8 text-center text-sm text-zinc-500">Loading…</div>
       ) : q.data.length === 0 ? (
         <div className="py-6 text-center text-sm text-zinc-500">
@@ -615,11 +709,7 @@ function VersionsDialog({ volume, path, onClose, onDone }: { volume: string; pat
                 <div className="flex gap-2">
                   <Button
                     size="sm"
-                    onClick={() => {
-                      const a = document.createElement("a");
-                      a.href = `/api/files/versions/download?${new URLSearchParams({ volume, id: v.id })}`;
-                      a.click();
-                    }}
+                    onClick={() => fetchDownload(`/api/files/versions/download?${new URLSearchParams({ volume, id: v.id })}`, (msg) => toast("error", msg))}
                   >
                     Download
                   </Button>
@@ -661,7 +751,10 @@ function RecycleBin({ volume, name, onClose, onDone }: { volume: string; name: s
   const empty = useAction(() => api.post<{ deleted: number }>("/files/bin/delete", { volume }), {
     success: "Recycle bin emptied",
     invalidate: ["recycle-bin"],
-    onSuccess: () => setConfirmEmpty(false),
+    onSuccess: () => {
+      setConfirmEmpty(false);
+      setSel(new Set());
+    },
   });
   const items = q.data?.items ?? [];
   const toggle = (id: string) =>
@@ -690,7 +783,9 @@ function RecycleBin({ volume, name, onClose, onDone }: { volume: string; name: s
         </>
       }
     >
-      {!q.data ? (
+      {q.isError ? (
+        <LoadError error={q.error} />
+      ) : !q.data ? (
         <div className="py-8 text-center text-sm text-zinc-500">Loading…</div>
       ) : items.length === 0 ? (
         <Empty icon={<Trash2 className="size-6" />} title="The recycle bin is empty" text="Files deleted on this page, from Windows or macOS, or by a OneDrive task appear here." />
@@ -907,7 +1002,7 @@ function UploadPanel({ uploads, where, onClose }: { uploads: Upload[]; where: st
             <div className="flex items-center justify-between gap-3">
               <span className="[overflow-wrap:anywhere]">{u.name}</span>
               <span className={cx("shrink-0", u.status === "error" ? "text-rose-600" : u.status === "done" ? "text-emerald-600" : "text-zinc-500")} title={u.error}>
-                {u.status === "uploading" ? `${Math.round((u.sent / Math.max(u.size, 1)) * 100)}%` : u.status === "done" ? "Done" : u.status === "error" ? "Failed" : "Waiting"}
+                {u.status === "uploading" ? `${Math.round((u.sent / Math.max(u.size, 1)) * 100)}%` : u.status === "done" ? "Done" : u.status === "error" ? "Failed" : u.status === "skipped" ? "Skipped" : "Waiting"}
               </span>
             </div>
             {u.status === "uploading" && <Progress value={(u.sent / Math.max(u.size, 1)) * 100} tone="blue" className="mt-1 h-1" />}

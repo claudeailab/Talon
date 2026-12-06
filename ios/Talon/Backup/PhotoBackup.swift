@@ -339,7 +339,7 @@ final class PhotoBackup: ObservableObject {
         done = 0
         current = ""
         guard await Self.authorize() else {
-            state = .failed("Talon may not read your photos. Allow it under Settings → Privacy & Security → Photos.")
+            state = .failed("Talon may not read your photos. Allow it under Settings → Talon → Photos.")
             return
         }
         account = client.account

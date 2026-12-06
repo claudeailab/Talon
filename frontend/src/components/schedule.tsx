@@ -391,9 +391,11 @@ export function AllJobsTab() {
   const q = useOverview(7);
   if (!q.data) return <PageLoader />;
   const seen = new Map<string, PlanItem>();
+  // the next run of each job: runs that already started today are not "next"
   for (const i of q.data.items) {
+    if (i.start < q.data.now) continue;
     const k = `${JSON.stringify(i.ref)}|${i.name}`;
-    if (!seen.has(k)) seen.set(k, i);
+    if (!seen.has(k) || i.start < seen.get(k)!.start) seen.set(k, i);
   }
   const jobs = [...seen.values()];
   const order = q.data.lanes.map((l) => l.kind as string);

@@ -68,8 +68,9 @@ export default function VolumesPage() {
     queryFn: () => api.get<VolumeSources>("/volumes/sources"),
     refetchInterval: 15000,
   });
-  // the RAID page links here with ?create=1
+  // the RAID page links here with ?create=1 (and ?array=<name> from an array's card)
   const [create, setCreate] = useState(() => new URLSearchParams(location.search).has("create"));
+  const [preset, setPreset] = useState(() => new URLSearchParams(location.search).get("array"));
   const [job, setJob] = useState<string | null>(null);
   useEffect(() => {
     if (create && location.search) history.replaceState(null, "", location.pathname);
@@ -118,9 +119,14 @@ export default function VolumesPage() {
         <CreateVolumeDialog
           sources={sources.data}
           existing={vols.data.map((v) => v.name)}
-          onClose={() => setCreate(false)}
+          array={preset}
+          onClose={() => {
+            setCreate(false);
+            setPreset(null);
+          }}
           onJob={(id) => {
             setCreate(false);
+            setPreset(null);
             setJob(id);
           }}
         />
@@ -216,8 +222,8 @@ function VolumeCard({ v, onJob }: { v: Volume; onJob: (id: string) => void }) {
               Expand filesystem
             </MenuItem>
           )}
-          <MenuItem icon={<Trash2 />} danger onClick={() => setConfirmDelete(true)}>
-            Delete volume
+          <MenuItem icon={<Trash2 />} danger disabled={v.shares.length > 0} onClick={() => setConfirmDelete(true)}>
+            {v.shares.length ? `Delete volume (delete its shared folder${v.shares.length > 1 ? "s" : ""} first)` : "Delete volume"}
           </MenuItem>
         </Menu>
       </div>
@@ -277,16 +283,21 @@ function VolumeCard({ v, onJob }: { v: Volume; onJob: (id: string) => void }) {
 function CreateVolumeDialog({
   sources,
   existing,
+  array,
   onClose,
   onJob,
 }: {
   sources: VolumeSources;
+  /** the RAID array to start with */
+  array?: string | null;
   existing: string[];
   onClose: () => void;
   onJob: (id: string) => void;
 }) {
   type Src = { kind: "array" | "disk"; name: string };
-  const first: Src | null = sources.arrays[0]
+  const first: Src | null = array && sources.arrays.some((a) => a.name === array)
+    ? { kind: "array", name: array }
+    : sources.arrays[0]
     ? { kind: "array", name: sources.arrays[0].name }
     : sources.disks[0]
       ? { kind: "disk", name: sources.disks[0].name }

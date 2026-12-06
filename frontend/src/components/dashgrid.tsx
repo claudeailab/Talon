@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactGridLayout, { verticalCompactor, type Compactor, type Layout, type LayoutItem } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { LayoutDashboard, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
@@ -23,7 +23,8 @@ import {
   type DashLayout,
 } from "../lib/dashlayout";
 import { navigate } from "../lib/router";
-import { Button, Menu, MenuItem, MenuSeparator } from "./ui";
+import { api } from "../lib/api";
+import { Button, Menu, MenuItem, MenuSeparator, useToast } from "./ui";
 
 /*
  * The Dashboard's cards. Until someone customizes it, the cards simply flow on a
@@ -140,11 +141,15 @@ const bottomOf = (items: DashItem[]) => items.reduce((m, i) => Math.max(m, (i.y 
 
 export function DashGrid({ cards, layout, editing }: { cards: Record<string, ReactNode | null>; layout: DashLayout; editing: boolean }) {
   const qc = useQueryClient();
+  const toast = useToast();
+  const save = (l: DashLayout) => void saveDashLayout(qc, l).catch((e: Error) => toast("error", `The layout could not be saved: ${e.message}`));
   const xl = useXl();
   const { width, containerRef, attach, mounted } = useAreaWidth();
   const flow = useRef<HTMLDivElement>(null);
   const els = useRef(new Map<string, HTMLDivElement>());
   const [draft, setDraft] = useState<DashLayout | null>(null);
+  /** the draft as Customize started, so Done saves only a real change */
+  const started = useRef<DashLayout | null>(null);
   const [adding, setAdding] = useState(false);
   const inner = useRef(new Map<string, HTMLDivElement>());
   // nothing moves by itself: the grid never pushes or packs cards; drops are resolved below
@@ -196,7 +201,7 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
         return out;
       });
       const next = { items, hidden: base.hidden };
-      if (arranging.save) void saveDashLayout(qc, next);
+      if (arranging.save) save(next);
       else setDraft(next);
       setArranging(null);
     }, 400);
@@ -266,7 +271,10 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
 
   // Customize: a draft from what is shown; leaving edit mode drops it
   useLayoutEffect(() => {
-    if (editing && !draft) setDraft(isPlaced(layout) ? asShown(layout) : measure(layout));
+    if (editing && !draft) {
+      started.current = isPlaced(layout) ? asShown(layout) : measure(layout);
+      setDraft(started.current);
+    }
     if (!editing && draft) setDraft(null);
     setAdding(false);
   }, [editing]);
@@ -326,7 +334,7 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
     setAdding(false);
   };
   const done = () => {
-    if (draft) void saveDashLayout(qc, draft);
+    if (draft && JSON.stringify(draft) !== JSON.stringify(started.current)) save(draft);
     setDashEditing(false);
   };
   useEffect(() => {
@@ -396,7 +404,7 @@ export function DashGrid({ cards, layout, editing }: { cards: Record<string, Rea
       });
       if (!changed) return;
       const packed = verticalCompactor.compact(items.map((i) => ({ i: i.id, x: i.x!, y: i.y!, w: i.w, h: i.h! })), COLS);
-      void saveDashLayout(qc, { ...layout, items: items.map((i) => ({ ...i, y: packed.find((p) => p.i === i.id)?.y ?? i.y })) });
+      saveDashLayout(qc, { ...layout, items: items.map((i) => ({ ...i, y: packed.find((p) => p.i === i.id)?.y ?? i.y })) }).catch(() => {}); // tried again next time
     }, 1200);
     return () => clearTimeout(t);
   }, [showingPlaced, layout, width]);
@@ -589,7 +597,12 @@ function EditBar({
 /** Sidebar → Dashboard ···: customize, bring back a hidden card, auto arrange. */
 export function DashMenu({ onPick }: { onPick?: () => void }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const { layout } = useDashLayout();
+  // Customize places cards on the wide grid; on a narrower window the cards are stacked
+  const xl = useXl();
+  // the Phone uploads card is only there while WebDAV is on
+  const dav = useQuery({ queryKey: ["webdav-connections"], queryFn: () => api.get<{ enabled: boolean }>("/webdav/connections"), staleTime: 30_000 });
   const go = (fn: () => void) => {
     onPick?.();
     fn();
@@ -597,7 +610,7 @@ export function DashMenu({ onPick }: { onPick?: () => void }) {
   const addBack = (h: string) => {
     const w = DEFAULT_LAYOUT.items.find((i) => i.id === h)?.w ?? 4;
     const item: DashItem = isPlaced(layout) ? { id: h, w, x: 0, y: bottomOf(layout.items), h: ADD_H[h] ?? 10 } : { id: h, w };
-    void saveDashLayout(qc, { items: [...layout.items, item], hidden: layout.hidden.filter((x) => x !== h) });
+    saveDashLayout(qc, { items: [...layout.items, item], hidden: layout.hidden.filter((x) => x !== h) }).catch((e: Error) => toast("error", `The layout could not be saved: ${e.message}`));
   };
   return (
     <Menu
@@ -614,6 +627,8 @@ export function DashMenu({ onPick }: { onPick?: () => void }) {
     >
       <MenuItem
         icon={<Pencil className="size-4" />}
+        disabled={!xl}
+        hint={xl ? undefined : "wider window"}
         onClick={() =>
           go(() => {
             navigate("/");
@@ -624,7 +639,13 @@ export function DashMenu({ onPick }: { onPick?: () => void }) {
         Customize dashboard
       </MenuItem>
       {layout.hidden.map((h) => (
-        <MenuItem key={h} icon={<Plus className="size-4" />} hint="hidden" onClick={() => go(() => addBack(h))}>
+        <MenuItem
+          key={h}
+          icon={<Plus className="size-4" />}
+          hint={h === "uploads" && dav.data && !dav.data.enabled ? "WebDAV is off" : "hidden"}
+          disabled={h === "uploads" && !!dav.data && !dav.data.enabled}
+          onClick={() => go(() => addBack(h))}
+        >
           Add {cardName(h)}
         </MenuItem>
       ))}

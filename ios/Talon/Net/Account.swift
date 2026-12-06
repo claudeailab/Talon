@@ -41,6 +41,9 @@ struct Account: Codable, Equatable {
         return p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && (16...31).contains(p[1])) || (p[0] == 169 && p[1] == 254)
     }
 
+    /// shown for an http:// address
+    static let plainText = "This address starts with http://, so your password and files travel unencrypted. Use https:// unless you are sure this network is private."
+
     /// "192.168.1.50", "nas.local:8443", "https://nas.example.com/" → a clean https URL.
     static func normalize(_ text: String) -> URL? {
         var t = text.trimmingCharacters(in: .whitespacesAndNewlines)

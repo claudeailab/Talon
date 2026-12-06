@@ -10,6 +10,7 @@ struct PhotoBackupView: View {
     @EnvironmentObject private var pro: Pro
     @Environment(\.dav) private var dav
     @State private var choosing = false
+    @State private var help = false
     @State private var allowed = PHPhotoLibrary.authorizationStatus(for: .readWrite).allowsReading
     @State private var refreshStatus = UIApplication.shared.backgroundRefreshStatus
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -104,6 +105,13 @@ struct PhotoBackupView: View {
             }
         }
         .navigationTitle("Photo backup")
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { help = true } label: { Image(systemName: "questionmark.circle") }
+                    .accessibilityLabel("Help")
+            }
+        }
+        .sheet(isPresented: $help) { HelpView() }
         .alert("Talon Pro", isPresented: Binding(get: { pro.error != nil }, set: { if !$0 { pro.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -292,6 +300,7 @@ struct FolderPicker: View {
     @State private var error: String?
     @State private var newFolder = false
     @State private var name = ""
+    @State private var problem: String?
 
     var body: some View {
         List {
@@ -327,11 +336,17 @@ struct FolderPicker: View {
             Button("Create") {
                 Task {
                     let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard let dav, !n.isEmpty, !n.contains("/") else { return }
-                    do { try await dav.makeFolder(path + [n]); await load() } catch { self.error = error.localizedDescription }
+                    guard let dav, !n.isEmpty else { return }
+                    if let bad = FolderView.badName(n) { problem = bad; return }
+                    do { try await dav.makeFolder(path + [n]); await load() } catch { problem = error.localizedDescription }
                 }
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .alert("Something went wrong", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(problem ?? "")
         }
         .task { await load() }
     }

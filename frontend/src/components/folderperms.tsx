@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { cx } from "../lib/format";
 import { useAction } from "../lib/hooks";
 import type { Group, Job, User } from "../lib/types";
-import { Button, Callout, Input, Modal, PageLoader, Segmented, SubTabs } from "./ui";
+import { Button, Callout, Input, LoadError, Modal, PageLoader, Segmented, SubTabs } from "./ui";
 
 type Access = "ro" | "rw";
 type Info = {
@@ -43,10 +43,11 @@ export function FolderPermsDialog({ volume, path, onClose, onDone }: { volume: s
     onSuccess: (j) => onDone(j.id),
   });
   const name = path.split("/").filter(Boolean).pop() ?? path;
+  const failed = q.error ?? users.error ?? groups.error;
   if (!q.data || !users.data || !groups.data)
     return (
       <Modal open onClose={onClose} title="Permissions">
-        <PageLoader />
+        {failed ? <LoadError error={failed} /> : <PageLoader />}
       </Modal>
     );
   const d = q.data;
@@ -127,14 +128,14 @@ export function FolderPermsDialog({ volume, path, onClose, onDone }: { volume: s
                     })}
                 {view === "groups" &&
                   groupRows
-                    .filter((x) => match(x.name === ALL ? "All NAS users" : `${x.name} ${x.description}`))
+                    .filter((x) => match(x.name === ALL ? "All users" : `${x.name} ${x.description}`))
                     .map((x) => {
                       const sa = d.share_groups[x.name] ?? null;
                       return (
                         <Row
                           key={x.name}
                           icon={<UsersIcon className="size-4" />}
-                          title={x.name === ALL ? "All NAS users" : x.name}
+                          title={x.name === ALL ? "All users" : x.name}
                           subtitle={`${x.name === ALL ? "Everyone" : `${x.members.length} member${x.members.length === 1 ? "" : "s"}`} · ${sa ? `${LABEL[sa]} on ${d.share}` : `no group access to ${d.share}`}`}
                           value={g[x.name] ?? "none"}
                           onChange={(a) => setG(set(g, x.name, a))}

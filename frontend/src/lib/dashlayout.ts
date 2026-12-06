@@ -50,9 +50,16 @@ export function useDashLayout() {
   return { layout: complete(saved), customized: saved != null, loaded: q.isSuccess };
 }
 
+/** Shown at once; if the NAS does not take it, the layout goes back and the error is passed on. */
 export async function saveDashLayout(qc: QueryClient, layout: DashLayout | null) {
+  const before = qc.getQueryData(["dash-layout"]);
   qc.setQueryData(["dash-layout"], layout);
-  await api.put("/prefs/dashboard", layout ?? { items: null });
+  try {
+    await api.put("/prefs/dashboard", layout ?? { items: null });
+  } catch (e) {
+    qc.setQueryData(["dash-layout"], before);
+    throw e;
+  }
 }
 
 /* ---------------------------------------------------------------- edit mode (shared with the menu) */

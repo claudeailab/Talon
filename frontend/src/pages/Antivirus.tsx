@@ -73,12 +73,16 @@ export default function AntivirusPage() {
             )
           }
         />
-        <div className="px-5 pb-5">
+        <div className="space-y-3 px-5 pb-5">
+          {d.setup.state === "error" && (
+            <Callout tone="danger" title={d.setup.action === "remove" ? "Removing ClamAV failed" : "The installation failed"}>
+              {d.setup.error}
+            </Callout>
+          )}
           {d.setup.state === "running" ? (
             <ProgressBox title={d.setup.action === "remove" ? "Removing ClamAV" : "Installing ClamAV"} text={d.setup.text} percent={d.setup.percent} note="You can leave this page; it continues in the background." />
           ) : !d.installed ? (
             <div className="space-y-3">
-              {d.setup.state === "error" && <Callout tone="danger" title="The installation failed">{d.setup.error}</Callout>}
               <p className="text-[13px] text-zinc-600 dark:text-zinc-400">
                 Scans your volumes on demand or on a schedule. A scan uses about 1.5 GB of memory while it runs. Downloads about 300 MB, including the virus definitions.
               </p>
@@ -92,7 +96,8 @@ export default function AntivirusPage() {
             <Scanner d={d} volumes={vols.data} />
           )}
         </div>
-        {ready && d.quarantine.length > 0 && <Quarantine items={d.quarantine} />}
+        {/* files stay in quarantine after ClamAV is removed: they can still be restored or deleted */}
+        {d.setup.state !== "running" && d.quarantine.length > 0 && <Quarantine items={d.quarantine} />}
       </Card>
       <ConfirmDialog
         open={remove}

@@ -110,21 +110,23 @@ export function UpdateOverlay() {
   }, [done]);
 
   const failed = st?.state === "failed";
-  const idx = !st ? 0 : offline || st.step === "restart" || st.step === "done" ? 3 : Math.max(0, STEPS.findIndex((s) => s.id === st.step));
+  // the update failed and the previous version is being put back: not one of the four steps
+  const rolling = !failed && st?.step === "rollback";
+  const idx = !st || rolling ? 0 : offline || st.step === "restart" || st.step === "done" ? 3 : Math.max(0, STEPS.findIndex((s) => s.id === st.step));
   const now = useNow(watching && !done && !failed);
   const seen = useRef<Record<number, number>>({});
   if (seen.current[idx] == null) seen.current[idx] = now;
 
   if (!watching || !st) return null;
   const elapsed = st.started ? Math.max(0, now - st.started) : null;
-  const est = timeLeft(st, idx, now, done, seen.current[idx]);
+  const est = rolling ? null : timeLeft(st, idx, now, done, seen.current[idx]);
   const pct = failed ? 100 : est ? est.pct : done ? 100 : null;
   return (
     <Halo
       tone={failed ? "failed" : done ? "done" : "run"}
       pct={pct}
-      label={failed ? "ROLLED BACK" : done ? "DONE" : est ? (est.late ? "TAKING A LITTLE LONGER" : leftText(est.left).toUpperCase()) : `STEP ${idx + 1} OF ${STEPS.length}`}
-      title={failed ? "The update didn't finish" : done ? `Talon ${st.target} is installed` : STEPS[idx].doing}
+      label={failed ? "ROLLED BACK" : rolling ? "RESTORING" : done ? "DONE" : est ? (est.late ? "TAKING A LITTLE LONGER" : leftText(est.left).toUpperCase()) : `STEP ${idx + 1} OF ${STEPS.length}`}
+      title={failed ? "The update didn't finish" : rolling ? "Restoring the previous version" : done ? `Talon ${st.target} is installed` : STEPS[idx].doing}
       subtitle={
         failed ? (
           <>{st.from ? `Talon ${st.from} was restored.` : "The previous version was restored."} Your data and shared folders were not affected.</>
@@ -139,7 +141,7 @@ export function UpdateOverlay() {
           </>
         )
       }
-      steps={failed ? undefined : STEPS.map((s) => s.label)}
+      steps={failed || rolling ? undefined : STEPS.map((s) => s.label)}
       step={idx}
       within={done ? 1 : est ? est.within : 0}
     >

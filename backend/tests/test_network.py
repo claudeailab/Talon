@@ -109,6 +109,21 @@ def test_change_is_rolled_back_when_nobody_reaches_the_nas(monkeypatch):
     assert p.calls == ["apply", "restore"] and p.cfg == {"mode": "dhcp"}
 
 
+def test_failed_change_is_reported(monkeypatch):
+    p = FakePlatform()
+
+    def broken(iface, cfg, log):
+        raise RuntimeError("nmcli refused the address")
+    p.net_apply = broken
+    n = net.Network(p, FakeState())
+    n.apply(static(), "admin")
+    assert wait(lambda: n.info()["pending"]["error"])
+    assert n.info()["pending"]["error"] == "nmcli refused the address"   # still shown on the next look
+    n.apply(static(), "admin")                        # a failed change does not block a new one
+    monkeypatch.setattr(net, "FAILED_SHOWN", 0)
+    assert wait(lambda: n.info()["pending"] is None)  # forgotten after a while
+
+
 def test_network_api(client):
     info = client.get("/api/network").json()
     eth = info["interfaces"][0]

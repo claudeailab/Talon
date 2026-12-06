@@ -17,6 +17,7 @@ from typing import Dict, List, Optional, Tuple
 from .util import UserError
 
 CONFIRM_SECONDS = 180
+FAILED_SHOWN = 60                             # seconds a failed change is still reported
 NAME_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 
 
@@ -185,7 +186,10 @@ class Network:
 
     def info(self) -> dict:
         ifaces = self.p.net_interfaces()
-        pend = self._pending
+        with self._lock:
+            pend = self._pending
+            if pend and pend["error"] and time.time() > pend["failed"] + FAILED_SHOWN:
+                self._pending = pend = None   # a failed change is reported for a while, then forgotten
         return {"interfaces": ifaces,
                 "pending": None if not pend else {
                     k: pend[k] for k in ("iface", "mode", "address", "deadline", "applied", "error")}}
@@ -199,11 +203,11 @@ class Network:
         if not cur.get("manager"):
             raise UserError(cur.get("unsupported") or "Talon cannot change the network settings on this system")
         with self._lock:
-            if self._pending:
+            if self._pending and not self._pending["error"]:
                 raise UserError("A network change is still waiting to be confirmed")
             self._pending = {"iface": cfg["iface"], "mode": cfg["mode"],
                              "address": cfg.get("address"), "deadline": time.time() + CONFIRM_SECONDS,
-                             "applied": None, "error": None, "restore": None, "user": user}
+                             "applied": None, "error": None, "failed": None, "restore": None, "user": user}
         what = "DHCP" if cfg["mode"] == "dhcp" else f"static address {cfg['address']}/{cfg['prefix']}"
         self.state.log_activity(user, f"Changing {cfg['iface']} to {what}")
         threading.Thread(target=self._apply, args=(cfg,), daemon=True, name="network").start()
@@ -215,10 +219,10 @@ class Network:
         try:
             pend["restore"] = self.p.net_apply(cfg["iface"], cfg, lambda m: None)
         except Exception as e:                # noqa: BLE001 - report and roll back
-            pend["error"] = str(e)
+            # kept with its error, so the page that started the change can show the failure
+            pend["failed"] = time.time()
+            pend["error"] = str(e) or "The change could not be applied"
             self.state.log_activity(pend["user"], f"Network change failed: {e}", "error")
-            with self._lock:
-                self._pending = None
             return
         pend["applied"] = time.time()
         pend["deadline"] = pend["applied"] + CONFIRM_SECONDS

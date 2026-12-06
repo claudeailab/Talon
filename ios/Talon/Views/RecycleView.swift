@@ -10,7 +10,8 @@ struct RecycleView: View {
     @State private var editMode: EditMode = .inactive
     @State private var selection = Set<String>()
     @State private var picked: Deleted?
-    @State private var deleteMany = false
+    /// asked first: deleting for good can't be undone
+    @State private var forGood: [Deleted]?
     @State private var working = false
     @State private var errorAlert: String?
 
@@ -58,7 +59,7 @@ struct RecycleView: View {
                     Button("Restore") { Task { await change(chosen, restore: true) } }
                         .disabled(selection.isEmpty || working)
                     Spacer()
-                    Button("Delete", role: .destructive) { deleteMany = true }
+                    Button("Delete", role: .destructive) { forGood = chosen }
                         .disabled(selection.isEmpty || working)
                 }
             }
@@ -72,10 +73,10 @@ struct RecycleView: View {
                 Button("Delete now", role: .destructive) { Task { await change([p], restore: false) } }
             }
         } message: {
-            if let p = picked { Text("Goes back to \(Self.place(p))") }
+            if let p = picked { Text("Restore puts it back in \(Self.place(p)). Delete now removes it for good.") }
         }
-        .confirmationDialog("Delete \(selection.count) item\(selection.count == 1 ? "" : "s") for good?", isPresented: $deleteMany, titleVisibility: .visible) {
-            Button("Delete for good", role: .destructive) { Task { await change(chosen, restore: false) } }
+        .confirmationDialog(forGoodTitle, isPresented: Binding(get: { forGood != nil }, set: { if !$0 { forGood = nil } }), titleVisibility: .visible) {
+            Button("Delete for good", role: .destructive) { if let f = forGood { Task { await change(f, restore: false) } } }
         } message: {
             Text("This cannot be undone.")
         }
@@ -99,7 +100,7 @@ struct RecycleView: View {
                             .contentShape(Rectangle())
                             .onTapGesture { if !editMode.isEditing { picked = item } }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) { Task { await change([item], restore: false) } } label: {
+                                Button(role: .destructive) { forGood = [item] } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
                                 Button { Task { await change([item], restore: true) } } label: {
@@ -130,6 +131,11 @@ struct RecycleView: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(left <= 3 ? Color.red : Color.orange)
         }
+    }
+
+    private var forGoodTitle: String {
+        guard let f = forGood else { return "" }
+        return f.count == 1 ? "Delete \u{201C}\(f[0].name)\u{201D} for good?" : "Delete \(f.count) items for good?"
     }
 
     private var chosen: [Deleted] { (bin?.items ?? []).filter { selection.contains($0.key) } }

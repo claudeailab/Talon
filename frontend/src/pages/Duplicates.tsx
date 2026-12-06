@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Copy, FileText, Lightbulb, RotateCcw, Search, Square, Undo2 } from "lucide-react";
 import { api } from "../lib/api";
 import { bytes, cx, dateTime, shortDate } from "../lib/format";
 import { useAction } from "../lib/hooks";
 import type { User } from "../lib/types";
-import { Badge, Button, Callout, Card, Modal, PageHeader, PageLoader, Progress, Select } from "../components/ui";
+import { Badge, Button, Callout, Card, LoadError, Modal, PageHeader, PageLoader, Progress, Select } from "../components/ui";
 
 type DFile = { path: string; modified: number; writable: boolean };
 type Group = { id: string; size: number; keep: number; reason: string; fixable: boolean; files: DFile[] };
@@ -51,6 +51,14 @@ export default function DuplicatesPage() {
   });
   const scan = useAction(() => api.post("/duplicates/scan", { user }), { invalidate: ["duplicates"] });
   const stop = useAction(() => api.post("/duplicates/stop"), { invalidate: ["duplicates"] });
+  const failed = users.error ?? q.error;
+  if (failed && (!users.data || (user && !q.data)))
+    return (
+      <>
+        <PageHeader title="Duplicates" description="Find the same file stored more than once" />
+        <LoadError error={failed} />
+      </>
+    );
   if (!users.data || (user && !q.data)) return <PageLoader />;
   const d = q.data;
   const p = d?.progress;
@@ -155,7 +163,16 @@ export default function DuplicatesPage() {
 
 function Results({ user, info, disabled }: { user: string; info: Info; disabled: boolean }) {
   const r = info.result!;
-  const [choice, setChoice] = useState<Record<string, Choice>>(() => Object.fromEntries(r.groups.map((g) => [g.id, g.fixable ? g.keep : null])));
+  const initial = () => Object.fromEntries(r.groups.map((g) => [g.id, g.fixable ? g.keep : null]));
+  const [choice, setChoice] = useState<Record<string, Choice>>(initial);
+  // the groups changed (files fixed, changed or gone since): start again from the suggested copies
+  const groupsKey = r.groups.map((g) => `${g.id}:${g.keep}:${g.fixable}:${g.files.map((f) => f.path).join("|")}`).join("\n");
+  const firstKey = useRef(groupsKey);
+  useEffect(() => {
+    if (groupsKey === firstKey.current) return;
+    firstKey.current = groupsKey;
+    setChoice(initial());
+  }, [groupsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState<string | null>((r.groups.find((g) => g.fixable) ?? r.groups[0])?.id ?? null);
   const [confirm, setConfirm] = useState(false);
   const [limit, setLimit] = useState(50);

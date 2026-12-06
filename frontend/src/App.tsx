@@ -360,11 +360,11 @@ function Shell({ me }: { me: Me }) {
                   </Link>
                 );
                 if (i.to !== "/") return link;
-                // Dashboard ···: customize the cards (shown on the Dashboard, or on hover)
+                // Dashboard ···: customize the cards (shown on the Dashboard, on hover, and always on touch screens)
                 return (
                   <div key={i.to} className="group/dash relative">
                     {link}
-                    <div className={cx("absolute top-1/2 right-1.5 -translate-y-1/2 transition-opacity", active ? "opacity-100" : "opacity-0 group-hover/dash:opacity-100 focus-within:opacity-100")}>
+                    <div className={cx("absolute top-1/2 right-1.5 -translate-y-1/2 transition-opacity", active ? "opacity-100" : "opacity-0 group-hover/dash:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100")}>
                       <DashMenu onPick={() => setMobileNav(false)} />
                     </div>
                   </div>

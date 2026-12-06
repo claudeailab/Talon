@@ -27,13 +27,13 @@ struct OnboardingView: View {
                                 text: "Browse every folder, open pictures, stream videos, share, move and rename.") { FilesArt() }
                         .tag(1)
                     FeaturePage(title: "Photos, backed up",
-                                text: "New photos and videos go to your NAS by themselves, Live Photos and edits included.") { BackupArt() }
+                                text: "With Talon Pro, new photos and videos go to your NAS by themselves, Live Photos and edits included.") { BackupArt() }
                         .tag(2)
                     FeaturePage(title: "Home or away",
                                 text: "Talon picks the right way to reach your NAS by itself, at home or on the go.") { AddressArt() }
                         .tag(3)
                     FeaturePage(title: "Yours alone",
-                                text: "No cloud, no account with us. Everything stays on your own NAS, encrypted on the way.") { LockArt() }
+                                text: "No cloud, no account with us. Everything stays on your own NAS.") { LockArt() }
                         .tag(4)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))

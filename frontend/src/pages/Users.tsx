@@ -348,6 +348,8 @@ function GroupDialog({ group, users, onClose }: { group: Group | null; users: Us
 }
 
 type Level = "none" | "ro" | "rw";
+/** the group every user is in (All users) */
+const ALL_USERS = "nasusers";
 
 function UserDialog({ user, groups, isSelf, onClose }: { user: User | null; groups: Group[]; isSelf: boolean; onClose: () => void }) {
   const isNew = !user;
@@ -362,6 +364,13 @@ function UserDialog({ user, groups, isSelf, onClose }: { user: User | null; grou
   const had = (s: Share): Level => (user ? ((s.users[user.name] as Level | undefined) ?? "none") : "none");
   const [access, setAccess] = useState<Record<string, Level>>({});
   const level = (s: Share): Level => access[s.name] ?? had(s);
+  // access the user also gets through a group (or All users): shown, so No access is not misread
+  const viaGroup = (s: Share): string | null => {
+    const from = [ALL_USERS, ...sel].filter((g) => s.groups[g]);
+    const g = from.find((x) => s.groups[x] === "rw") ?? from[0];
+    if (!g || level(s) === "rw" || (level(s) === "ro" && s.groups[g] === "ro")) return null;
+    return `${s.groups[g] === "rw" ? "Read & write" : "Read"} through ${g === ALL_USERS ? "All users" : g}`;
+  };
   const shareChanges = Object.fromEntries((shares.data ?? []).filter((s) => !admin && level(s) !== had(s)).map((s) => [s.name, level(s)]));
   const nameErr = name && !/^[a-z_][a-z0-9_-]{0,31}$/.test(name) ? "Lowercase letters, digits, - and _" : null;
   const pwErr = pw && pw.length < 8 ? "At least 8 characters" : pw2 && pw !== pw2 ? "Passwords do not match" : null;
@@ -439,14 +448,17 @@ function UserDialog({ user, groups, isSelf, onClose }: { user: User | null; grou
             <div className="divide-y divide-zinc-100 rounded-xl ring-1 ring-zinc-200 dark:divide-white/5 dark:ring-white/10">
               {shares.data.map((s) => (
                 <div key={s.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                  <span className="min-w-0 truncate text-[13.5px] font-medium">{s.name}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[13.5px] font-medium">{s.name}</span>
+                    {viaGroup(s) && <span className="block text-xs text-zinc-500">{viaGroup(s)}</span>}
+                  </span>
                   <Segmented
                     size="sm"
                     value={level(s)}
                     onChange={(v) => setAccess({ ...access, [s.name]: v })}
                     options={[
                       { value: "none", label: "No access" },
-                      { value: "ro", label: "Read only" },
+                      { value: "ro", label: "Read" },
                       { value: "rw", label: "Read & write" },
                     ]}
                   />

@@ -55,7 +55,7 @@ struct DuplicatesView: View {
             message("person.crop.circle.badge.questionmark", "No folder of your own",
                     "Duplicates searches only a folder that is yours alone. An administrator can give you one.")
         } else if d.progress.state == "busy" {
-            message("hourglass", "The NAS is busy", "It is searching for duplicates for someone else. Try again in a few minutes.")
+            message("hourglass", "The NAS is busy", "It is searching for duplicates for someone else. This screen updates by itself when the NAS is free.")
         } else if d.progress.state == "scanning" {
             searching(d)
         } else if d.progress.state == "fixing" {

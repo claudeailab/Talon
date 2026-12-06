@@ -8,7 +8,7 @@ import type { Disk, Job, RaidArray } from "../lib/types";
 import { DiskIcon, DiskStatusBadge, HealthBadge, kindLabel } from "../components/disk";
 import { SyncDot, SyncSweep } from "../components/storage";
 import { JobProgress } from "../components/jobs";
-import { Badge, Button, Card, Empty, IconButton, Menu, MenuItem, Modal, PageHeader, PageLoader, Spinner } from "../components/ui";
+import { Badge, Button, Card, Empty, IconButton, LoadError, Menu, MenuItem, Modal, PageHeader, PageLoader, Spinner } from "../components/ui";
 
 interface Smart {
   available: boolean;
@@ -166,9 +166,16 @@ export default function DisksPage() {
 }
 
 function SmartDialog({ disk, onClose }: { disk: Disk; onClose: () => void }) {
-  const { data, isLoading } = useQuery({ queryKey: ["smart", disk.name], queryFn: () => api.get<Smart>(`/disks/${disk.name}/smart`) });
+  const [testing, setTesting] = useState(false);
+  // kept up to date while the window is open; more often after a self-test was started here
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["smart", disk.name],
+    queryFn: () => api.get<Smart>(`/disks/${disk.name}/smart`),
+    refetchInterval: testing ? 15_000 : 60_000,
+  });
   const test = useAction((kind: string) => api.post(`/disks/${disk.name}/smart-test`, { kind }), {
     success: (_r, k) => `${k === "short" ? "Short" : "Extended"} self-test started. Results appear here when finished.`,
+    onSuccess: () => setTesting(true),
   });
   return (
     <Modal
@@ -191,7 +198,9 @@ function SmartDialog({ disk, onClose }: { disk: Disk; onClose: () => void }) {
         </>
       }
     >
-      {isLoading || !data ? (
+      {!data && error ? (
+        <LoadError error={error} />
+      ) : isLoading || !data ? (
         <div className="flex justify-center py-10">
           <Spinner />
         </div>

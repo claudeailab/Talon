@@ -8,7 +8,7 @@ import { Link } from "../lib/router";
 import type { Disk, Job, Member, RaidArray, RaidOption, SyncInfo } from "../lib/types";
 import { JobDialog } from "../components/jobs";
 import { Detail, Details, DiskRow, Dots, ITEM_CARD, ITEM_LIST, ITEM_MENU, ITEM_WRAP, ITEM_ROW, ItemTitle, MemberChips, NAME_HINT, NAME_RE, Stat, StatusBadge, Stepper, SyncProgress, statusTone } from "../components/storage";
-import { Acknowledge, Badge, Button, Callout, Card, ConfirmDialog, Empty, Field, IconButton, Input, Menu, MenuItem, Modal, PageHeader, PageLoader, Progress, Segmented } from "../components/ui";
+import { Acknowledge, Badge, Button, Callout, Card, ConfirmDialog, Empty, Field, IconButton, Input, LoadError, Menu, MenuItem, Modal, PageHeader, PageLoader, Progress, Segmented } from "../components/ui";
 
 export default function RaidPage() {
   const arrays = useQuery({ queryKey: ["raid"], queryFn: () => api.get<RaidArray[]>("/raid"), refetchInterval: 4000 });
@@ -130,7 +130,7 @@ function RaidCard({ a, disks, onJob }: { a: RaidArray; disks: Disk[]; onJob: (id
                 {a.free >= 2 ** 30 ? (
                   <>
                     {bytes(a.free)} free ·{" "}
-                    <Link to="/volumes?create=1" className={link}>
+                    <Link to={`/volumes?create=1&array=${encodeURIComponent(a.name)}`} className={link}>
                       New volume
                     </Link>
                   </>
@@ -330,6 +330,8 @@ function CreateRaidWizard({ disks, existing, onClose, onJob }: { disks: Disk[]; 
   const [spares, setSpares] = useState(0);
   const [level, setLevel] = useState<string | null>(null);
   const [sure, setSure] = useState(false);
+  // the tick confirms exactly these disks and this layout: any change asks again
+  useEffect(() => setSure(false), [sel.join(), spares, level]);
 
   const selectable = disks.filter((d) => d.selectable);
   const unusable = disks.filter((d) => !d.selectable);
@@ -631,7 +633,7 @@ function RaidLog({ name, onClose }: { name: string; onClose: () => void }) {
   return (
     <Modal open onClose={onClose} size="lg" title={`Log: RAID ${name}`} description={d?.dev ? `/dev/${d.dev} · Talon and system messages` : undefined} footer={<Button onClick={onClose}>Close</Button>}>
       {!d ? (
-        <PageLoader />
+        q.error ? <LoadError error={q.error} /> : <PageLoader />
       ) : (
         <>
           {d.sync && d.sync.sync_action !== "idle" && (

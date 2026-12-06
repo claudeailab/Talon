@@ -40,26 +40,45 @@ class Status:
         except (OSError, ValueError):
             self.data = {"log": []}
         self.data.setdefault("log", [])
+        # the installer's output, the heartbeat and the steps write from different threads
+        self._lock = threading.RLock()
 
     def save(self) -> None:
-        self.data["heartbeat"] = time.time()
-        tmp = self.path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(self.data, f)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, self.path)
+        with self._lock:
+            self.data["heartbeat"] = time.time()
+            tmp = self.path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self.data, f)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self.path)
+
+    def keep_alive(self, every: float = 30) -> None:
+        """Saves the heartbeat while the update runs, also through long silent steps
+        (download, backup copy, an installer step without output): else Talon would think
+        the updater stopped, show the update as failed and allow a second one on top."""
+        def run():
+            while self.data.get("state") == "running":
+                time.sleep(every)
+                if self.data.get("state") == "running":
+                    try:
+                        self.save()
+                    except OSError:
+                        pass
+        threading.Thread(target=run, daemon=True, name="heartbeat").start()
 
     def step(self, step: str, msg: str) -> None:
-        self.data["step"] = step
-        # when each step began: the next update's screen shows the time left from these
-        self.data.setdefault("times", {})[step] = time.time()
-        self.log(msg)
+        with self._lock:
+            self.data["step"] = step
+            # when each step began: the next update's screen shows the time left from these
+            self.data.setdefault("times", {})[step] = time.time()
+            self.log(msg)
 
     def log(self, line: str) -> None:
-        for part in str(line).rstrip().splitlines() or [""]:
-            self.data["log"].append(part[:500])
-        del self.data["log"][:-400]
-        self.save()
+        with self._lock:
+            for part in str(line).rstrip().splitlines() or [""]:
+                self.data["log"].append(part[:500])
+            del self.data["log"][:-400]
+            self.save()
 
 
 def version_tuple(v: str):
@@ -121,6 +140,7 @@ def main(argv=None) -> int:
 
     st = Status(a.status)
     st.data.update(state="running")
+    st.keep_alive()
     target = a.tag.lstrip("v")
     app, venv = os.path.join(a.prefix, "app"), os.path.join(a.prefix, "venv")
     backed_up = False

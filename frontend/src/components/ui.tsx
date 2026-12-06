@@ -964,6 +964,15 @@ export function Callout({
   );
 }
 
+/** A list or page that could not be loaded: says why, instead of an empty list or an endless spinner. */
+export function LoadError({ error, className }: { error: unknown; className?: string }) {
+  return (
+    <Callout tone="danger" title="Could not load this" className={className}>
+      {error instanceof Error ? error.message : String(error)}
+    </Callout>
+  );
+}
+
 /* ------------------------------------------------------------------ Empty / Spinner */
 export function Empty({
   icon,

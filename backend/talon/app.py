@@ -39,9 +39,10 @@ def callback_page(ok: bool, text: str) -> str:
 <body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;
 height:100vh;margin:0;background:#fafafa"><div style="text-align:center;padding:24px">
 <p style="font-size:18px;font-weight:600;color:{color}">{htmllib.escape(text)}</p>
-<p style="color:#71717a">You can close this window.</p></div>
-<script>try{{window.opener&&window.opener.postMessage({msg},location.origin)}}catch(e){{}}
-setTimeout(function(){{window.close()}},{1200 if ok else 6000});</script></body></html>"""
+<p id="next" style="color:#71717a">You can close this window.</p></div>
+<script>var o=null;try{{o=window.opener;o&&o.postMessage({msg},location.origin)}}catch(e){{o=null}}
+if(!o)document.getElementById("next").textContent="Going back to Talon…";
+setTimeout(function(){{if(o)window.close();else location.replace("/onedrive")}},{1200 if ok else 6000});</script></body></html>"""
 
 
 def go_page(path: str) -> str:
@@ -197,6 +198,7 @@ def create_app(cfg, platform) -> FastAPI:
     syslog_reader = SystemLog(cfg.demo)
     server = {"started": time.time()}
     webdav = WebDav(nas, platform, cfg.demo)
+    nas.on_user_changed = webdav.forget
     updater = (DemoUpdater if cfg.demo else Updater)(cfg, nas.state)
     updater.coord = nas.coord
     nas.coord.updater = updater

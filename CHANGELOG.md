@@ -1,3 +1,8 @@
+## 1.0.260
+- Apps using WebDAV can no longer get round folder permissions or lose files: deleted and replaced items go to the recycle bin with their dates
+- Fixes found in a full review of the web interface: errors that showed as empty pages or endless spinners, uploads of an existing name (Replace or Skip), OneDrive sign-in on iPhone, and more
+- A deleted or disabled user, or an old password, stops working over WebDAV at once
+
 ## 1.0.259
 - Phone uploads on the dashboard is remembered when Talon restarts (for example after an update)
 

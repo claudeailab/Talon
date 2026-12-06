@@ -88,8 +88,7 @@ export default function NetworkTab() {
     },
   });
 
-  if (!q.data || !f) return <PageLoader />;
-  if (!iface)
+  if (q.data && !iface)
     return (
       <div className="space-y-5">
         <WebCard />
@@ -98,6 +97,7 @@ export default function NetworkTab() {
         </Card>
       </div>
     );
+  if (!q.data || !iface || !f) return <PageLoader />;
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x!, [k]: v }));
   const errors =
@@ -117,7 +117,7 @@ export default function NetworkTab() {
   const missing = f.mode === "static" && ([["address", "the address"], ["subnet", "the subnet mask"], ["gateway", "the gateway"], ["dns1", "a DNS server"]] as const).find(([k]) => !f[k].trim());
   const problem = !iface.manager
     ? "This interface is not managed by a supported network tool"
-    : q.data.pending
+    : q.data.pending && !q.data.pending.error
       ? "A network change is still being confirmed"
       : missing
         ? `Enter ${missing[1]}`
@@ -329,7 +329,8 @@ function Moving({ target, onDone }: { target: { url: string | null; mode: "dhcp"
   const q = useQuery({
     queryKey: ["network-pending"],
     queryFn: () => api.get<NetInfo>("/network"),
-    refetchInterval: 2000,
+    // a failed change stays on screen: stop asking
+    refetchInterval: (query) => (query.state.data?.pending?.error ? false : 2000),
     // keep asking while the tab is in the background, so it finishes without being looked at
     refetchIntervalInBackground: true,
     retry: false,
@@ -370,8 +371,13 @@ function Moving({ target, onDone }: { target: { url: string | null; mode: "dhcp"
     if (opening === 0) go();
   }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
   const pending = q.data?.pending;
+  // remembered, so the failure stays shown even after Talon has forgotten it
+  const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
-    if (q.data && !q.data.pending && q.dataUpdatedAt > 0) {
+    if (pending?.error) setFailed(pending.error);
+  }, [pending?.error]);
+  useEffect(() => {
+    if (q.data && !q.data.pending && q.dataUpdatedAt > 0 && !failed) {
       toast("success", "Network settings saved");
       qc.invalidateQueries({ queryKey: ["network"] });
       onDone();
@@ -399,9 +405,9 @@ function Moving({ target, onDone }: { target: { url: string | null; mode: "dhcp"
       }
     >
       <div className="space-y-4 text-sm">
-        {pending?.error ? (
+        {failed ? (
           <Callout tone="danger" title="The change failed; nothing was changed">
-            {pending.error}
+            {failed}
           </Callout>
         ) : (
           <>

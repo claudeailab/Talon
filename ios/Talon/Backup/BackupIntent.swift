@@ -49,7 +49,7 @@ extension PhotoBackup {
         case .busy: return "A backup is running already."
         case .noFolder: return "Choose a backup folder in Talon first (Photos → Folder)."
         case .noPro: return "Photo backup needs Talon Pro. Open Talon → Photos to subscribe."
-        case .noAccess: return "Talon may not read your photos. Allow it under Settings → Privacy & Security → Photos."
+        case .noAccess: return "Talon may not read your photos. Allow it under Settings → Talon → Photos."
         case .notSignedIn: return "Talon is not connected to a NAS. Open Talon to connect."
         case .failed(let message):
             if let p = PhotoBackup.shared.problem { return "\(p.title): \(p.text) Open Talon to continue." }

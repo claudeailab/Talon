@@ -170,9 +170,10 @@ function ShareCard({ s, ip, mac, onEdit, onDelete }: { s: Share; ip: string; mac
                 {principals.length === 0 && s.guest === "none" ? (
                   <span>Administrators only</span>
                 ) : (
-                  principals.map((p) => (
-                    <span key={(p.g ? "g:" : "u:") + p.n} className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 font-medium text-zinc-700 dark:bg-white/5 dark:text-zinc-300">
+                  [...(s.guest !== "none" ? [{ n: "Guests", g: false, a: s.guest, guest: true }] : []), ...principals.map((p) => ({ ...p, guest: false }))].map((p) => (
+                    <span key={(p.guest ? "guest:" : p.g ? "g:" : "u:") + p.n} className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 font-medium text-zinc-700 dark:bg-white/5 dark:text-zinc-300">
                       {p.g && <UsersIcon className="size-3 text-zinc-400" />}
+                      {p.guest && <Globe className="size-3 text-zinc-400" />}
                       {p.n}
                       <span className={cx("text-[10px] font-semibold uppercase", p.a === "rw" ? "text-emerald-600 dark:text-emerald-400" : "text-sky-600 dark:text-sky-400")}>
                         {p.a === "rw" ? "RW" : "RO"}
@@ -376,7 +377,7 @@ function ShareEditor({ initial, onClose }: { initial: Share; onClose: () => void
           />
           <ToggleRow
             title="Recycle bin"
-            description="Files deleted from Windows or macOS are kept for 30 days. Restore them in Files → Recycle bin."
+            description="Files deleted from Windows or macOS are kept for 30 days. Restore them in Browser → Recycle bin."
             checked={s.smb.recycle_bin && !s.smb.time_machine}
             disabled={!s.smb.enabled || s.smb.time_machine}
             onChange={(v) => set("smb", { ...s.smb, recycle_bin: v })}
@@ -479,7 +480,7 @@ function PermTabs({
   const shownUsers = users.filter((u) => match(`${u.name} ${u.full_name}`) && (!onlyAccess || share.users[u.name]));
   const allUsers = { name: USERS_GROUP, members: users.map((u) => u.name), description: "" };
   const shownGroups = [allUsers, ...groups].filter(
-    (g) => match(g.name === USERS_GROUP ? "All NAS users" : `${g.name} ${g.description}`) && (!onlyAccess || share.groups[g.name]),
+    (g) => match(g.name === USERS_GROUP ? "All users" : `${g.name} ${g.description}`) && (!onlyAccess || share.groups[g.name]),
   );
   return (
     <div className="space-y-3">
@@ -524,7 +525,7 @@ function PermTabs({
             <PermRow
               key={g.name}
               icon={<UsersIcon className="size-4" />}
-              title={g.name === USERS_GROUP ? "All NAS users" : g.name}
+              title={g.name === USERS_GROUP ? "All users" : g.name}
               subtitle={
                 g.name === USERS_GROUP
                   ? "Everyone, including users added later"
@@ -641,7 +642,7 @@ function ShareWizard({ volumes, onClose }: { volumes: Volume[]; onClose: () => v
   const level = (a: Access | "none" | undefined) => (a ?? "none") as Access | "none";
   const levels = [
     { value: "none" as const, label: "No access" },
-    { value: "ro" as const, label: "Read only" },
+    { value: "ro" as const, label: "Read" },
     { value: "rw" as const, label: "Read & write" },
   ];
 

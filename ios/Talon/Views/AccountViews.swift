@@ -93,7 +93,9 @@ struct AddressView: View {
                     } header: {
                         Text("Second address")
                     } footer: {
-                        if asking {
+                        if Account.normalize(text)?.scheme?.lowercased() == "http" {
+                            Text(Account.plainText).foregroundStyle(.orange)
+                        } else if asking {
                             Text("Tap Allow when iOS asks whether Talon may find devices on your local network.")
                                 .foregroundStyle(Color.accentColor)
                         } else {

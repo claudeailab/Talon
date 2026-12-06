@@ -41,6 +41,7 @@ import {
   MenuSeparator,
   Modal,
   PageHeader,
+  LoadError,
   PageLoader,
   Progress,
   Select,
@@ -142,25 +143,44 @@ export default function OneDrivePage() {
     return () => window.removeEventListener("message", onMsg);
   }, [qc, toast]);
 
+  const [popup, setPopup] = useState<Window | null>(null);
+  // the sign-in window closed by hand: stop waiting
+  useEffect(() => {
+    if (!waiting || !popup) return;
+    const t = setInterval(() => {
+      if (popup.closed) {
+        setWaiting(false);
+        qc.invalidateQueries({ queryKey: ["onedrive"] });
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [waiting, popup, qc]);
   const connect = useAction(
-    () =>
+    (_popup: Window | null) =>
       api.post<{ url: string }>("/onedrive/connect", {
         origin: location.origin,
       }),
     {
-      onSuccess: (r) => {
-        const w = 520,
-          h = 680;
-        const popup = window.open(
-          r.url,
-          "talon-onedrive",
-          `width=${w},height=${h},left=${(screen.width - w) / 2},top=${(screen.height - h) / 2}`,
-        );
-        if (!popup) location.href = r.url; // popup blocked: use this window
+      onSuccess: (r, w) => {
+        if (!w) location.href = r.url; // popup blocked: use this window
+        else if (w.closed) return;     // closed again before Microsoft's address arrived
+        else w.location.href = r.url;
+        setPopup(w);
         setWaiting(true);
       },
     },
   );
+  // the window is opened right on the click (Safari blocks one opened later), then sent to Microsoft
+  const signIn = () => {
+    const w = 520,
+      h = 680;
+    const win = window.open(
+      "",
+      "talon-onedrive",
+      `width=${w},height=${h},left=${(screen.width - w) / 2},top=${(screen.height - h) / 2}`,
+    );
+    connect.mutate(win, { onError: () => win?.close() });
+  };
   const disconnect = useAction(() => api.post("/onedrive/disconnect"), {
     success: "OneDrive disconnected",
     invalidate: ["onedrive"],
@@ -305,7 +325,7 @@ export default function OneDrivePage() {
           <Button
             variant="primary"
             loading={connect.isPending || waiting}
-            onClick={() => connect.mutate()}
+            onClick={signIn}
           >
             Sign in with Microsoft
           </Button>
@@ -548,7 +568,8 @@ function TaskStatus({ t }: { t: CloudTask }) {
     );
   }
   if (!t.last) return <Badge dot>Not run yet</Badge>;
-  const v = t.last_verify;
+  // a check's result counts only until the next run (a later run may have fixed it)
+  const v = t.last_verify && t.last_verify.started >= t.last.started ? t.last_verify : null;
   if (v?.status === "failed")
     return (
       <Badge tone="amber" dot>
@@ -564,7 +585,7 @@ function TaskStatus({ t }: { t: CloudTask }) {
   if (t.last.status === "success")
     return (
       <Badge tone="green" dot>
-        {v && v.started >= t.last.started ? "Up to date · verified" : "Up to date"}
+        {v ? "Up to date · verified" : "Up to date"}
       </Badge>
     );
   if (t.last.status === "cancelled")
@@ -951,7 +972,7 @@ function TaskDialog({
           )}
           {f.direction === "pull" && (
             <Callout tone="info">
-              When a file changes, the old copy is kept for 30 days. Find it under <b>Previous versions</b> in Files.
+              When a file changes, the old copy is kept for 30 days. Find it under <b>Previous versions</b> in the Browser.
             </Callout>
           )}
           <button type="button" className="flex items-center gap-1 text-sm font-medium text-brand-600 dark:text-brand-400" onClick={() => setMore(!more)}>
@@ -1243,6 +1264,8 @@ function FolderPicker({
           <div className="p-4">
             <PageLoader />
           </div>
+        ) : q.isError ? (
+          <LoadError error={q.error} className="rounded-none ring-0" />
         ) : items.length ? (
           items.map((it) => {
             const on = selected?.name === it.name;

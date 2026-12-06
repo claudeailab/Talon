@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { useAction } from "../lib/hooks";
 import { clock, Halo, useEasedProgress } from "./halo";
 import { RunningList, type PendingPower, type RunningJob } from "./schedule";
-import { Button, Modal, Segmented } from "./ui";
+import { Button, LoadError, Modal, Segmented } from "./ui";
 
 const EVENT = "talon-restart";
 type Health = { version: string; started: number };
@@ -82,13 +82,14 @@ export function PowerDialog({ action, onClose }: { action: "reboot" | "poweroff"
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant={!restart || (busy && when === "now") ? "danger" : "primary"} loading={go.isPending} disabled={!q.data} onClick={() => go.mutate()}>
+          <Button variant={!restart || (busy && when === "now") ? "danger" : "primary"} loading={go.isPending} disabled={!q.data && !q.error} onClick={() => go.mutate()}>
             {busy ? (when === "idle" ? `${word} when they finish` : `${word} now`) : word}
           </Button>
         </>
       }
     >
       <div className="space-y-4 text-sm text-zinc-600 dark:text-zinc-300">
+        {!q.data && q.error && <LoadError error={q.error} />}
         {busy && (
           <div>
             <div className="mb-1 font-medium text-zinc-900 dark:text-white">

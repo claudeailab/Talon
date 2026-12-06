@@ -229,7 +229,7 @@ function SystemSettings({ o }: { o: OsInfo }) {
         inline
         className={cx(f.mode === "off" && "pointer-events-none opacity-50")}
         label="Install at"
-        hint="If the NAS is off or busy then, it installs within the next two hours"
+        hint="If the NAS is off or busy then, it installs up to three hours later"
       >
         <div className="w-32">
           <TimeInput value={f.time} onChange={(v) => set("time", v)} />

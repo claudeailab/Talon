@@ -4,6 +4,7 @@ struct SettingsView: View {
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var backup: PhotoBackup
     @State private var confirm = false
+    @State private var help = false
 
     var body: some View {
         Form {
@@ -35,12 +36,16 @@ struct SettingsView: View {
                 }
             }
             Section {
+                Button { help = true } label: { Label("Help", systemImage: "questionmark.circle") }
+            }
+            Section {
                 Button("Sign out", role: .destructive) { confirm = true }
             } footer: {
                 Text("Talon for iPhone \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
             }
         }
         .navigationTitle("Settings")
+        .sheet(isPresented: $help) { HelpView() }
         .confirmationDialog("Sign out of this NAS?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) {
                 backup.stop()
