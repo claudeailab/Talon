@@ -40,6 +40,10 @@ on:
         description: Only get the App Store version ready with a build already uploaded (its build number; nothing is uploaded)
         type: string
         default: ""
+      appstore_submit:
+        description: Submit for Apple's review, only after the owner's yes ("version build", e.g. "1.5 304"; nothing else runs)
+        type: string
+        default: ""
       screenshots:
         description: Take the App Store screenshots in the iPhone simulator (nothing else runs)
         type: boolean
@@ -68,6 +72,7 @@ jobs:
           APPSTORE: ${{ github.event_name == 'workflow_dispatch' && inputs.appstore || false }}
           SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.screenshots || false }}
           PREPARE: ${{ github.event_name == 'workflow_dispatch' && inputs.appstore_build || '' }}
+          SUBMIT: ${{ github.event_name == 'workflow_dispatch' && inputs.appstore_submit || '' }}
         run: |
           if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             files=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "?")
@@ -78,6 +83,7 @@ jobs:
           if [ "$APPSTORE" = true ]; then exit 0; fi              # the App Store upload only
           if [ "$SCREENSHOTS" = true ]; then exit 0; fi           # the screenshots only
           if [ -n "$PREPARE" ]; then exit 0; fi                   # the App Store version only
+          if [ -n "$SUBMIT" ]; then exit 0; fi                    # the review submission only
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then   # a manual run builds everything
             echo "talon=1" >> "$GITHUB_OUTPUT"; echo "ios=1" >> "$GITHUB_OUTPUT"; echo "site=1" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -263,7 +269,7 @@ jobs:
     # only by hand (Run workflow, the App Store box ticked): nothing goes to Apple without the owner.
     # Asks Apple which version to upload before the Mac starts (a closed version is raised).
     needs: changes
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore && inputs.appstore_build == ''
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore && inputs.appstore_build == '' && inputs.appstore_submit == ''
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.plan.outputs.version }}
@@ -413,7 +419,7 @@ jobs:
     # only by hand (Run workflow, a build number given): what appstore-finish does, for a build
     # uploaded earlier. Nothing is uploaded and nothing is submitted for review.
     needs: changes
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore_build != ''
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore_build != '' && inputs.appstore_submit == ''
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -429,6 +435,28 @@ jobs:
           case "$BUILD" in ''|*[!0-9]*) echo "::error::The build number is digits only, e.g. 304"; exit 1;; esac
           pip install -q pyjwt cryptography
           python .github/scripts/appstore.py prepare "$BUILD"
+
+  appstore-submit:
+    # only by hand, after the owner said yes to this version and build: submits it for review
+    needs: changes
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore_submit != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - name: Submit for review
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          SUBMIT: ${{ inputs.appstore_submit }}
+        run: |
+          read -r version build extra <<< "$SUBMIT"
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ && "$build" =~ ^[0-9]+$ && -z "$extra" ]] \
+            || { echo "::error::Give the version and the build, e.g. 1.5 304"; exit 1; }
+          pip install -q pyjwt cryptography
+          python .github/scripts/appstore.py submit "$version" "$build"
 
   screenshots:
     # only by hand (Run workflow, the screenshots box ticked); nothing is sent to Apple

@@ -64,7 +64,9 @@ Nothing is uploaded by itself: a push to ios/ only builds the sideloaded IPA. On
    ready: creates it (or renames the one being prepared), sets **What's New** from the same file
    and picks the build.
 
-Then only the review is left, by hand: App Store Connect → Talon NAS → the new iOS version →
+Submitting for review: only after the owner said yes to that exact version and build. Then **Run workflow** →
+**Submit for Apple's review** → `1.5 304` (version, build). It refuses when the version has another build.
+Or by hand: App Store Connect → Talon NAS → the new iOS version →
 check it → **Add for Review** → **Submit for Review**. The run's summary says what was done.
 If Apple refused a step (for example a version is still waiting for review), the summary says so
 and that step is done by hand. Keep `ios/WHATS_NEW.md` up to date with each app change.
