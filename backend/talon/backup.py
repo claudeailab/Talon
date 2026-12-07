@@ -519,6 +519,7 @@ class Backup:
         tid = task["id"]
         p = self.progress[tid]
         err = None
+        items: List[dict] = []
         try:
             items = self._items(task)
             if not items:
@@ -547,7 +548,7 @@ class Backup:
         if err:
             self._log(tid, f"Failed after {took}: {err}", "ERROR")
             self.state.log_activity(actor, f"Backup {task['name']} failed: {err}", "error", "backup")
-            self.nas.notifier.send("usb_backup", f"Backup {task['name']} failed", f"Backup {task['name']} failed:\n{err}")
+            self.nas.notifier.send("usb_backup", f"Backup {task['name']} failed", mail=self._mail(task, items, p, err, ""))
         elif p["state"] == "stopped":
             self._log(tid, f"Stopped after {took}", "WARNING")
             self.state.log_activity(actor, f"Backup {task['name']} stopped", "warning", "backup")
@@ -559,9 +560,44 @@ class Backup:
                     self._log(tid, "Ejected the disk; it can be unplugged")
             self._log(tid, f"Finished in {took}", "SUCCESS")
             self.state.log_activity(actor, f"Backup {task['name']} completed{ejected}", "info", "backup")
-            self.nas.notifier.send("usb_backup", f"Backup {task['name']} completed",
-                                   f"Backup {task['name']} to {task['disk_name']} completed{ejected}.")
+            copied = p.get("copied", 0)
+            self.nas.notifier.send("usb_backup", f"Backup {task['name']} completed"
+                                   + (f": {copied:,} file{'' if copied == 1 else 's'} copied" if copied else ": nothing new"),
+                                   mail=self._mail(task, items, p, None, ejected))
         self._save_log(tid)
+
+    def _mail(self, task: dict, items: List[dict], p: dict, err: Optional[str], ejected: str):
+        """The email after a run: what was copied, the disk, when the next one runs."""
+        from .mailview import Mail
+        from .util import human_bytes
+        took = _duration(round((p.get("finished") or time.time()) - p.get("started", time.time())))
+        disk = task.get("disk_name") or "the backup disk"
+        d = next((x for x in self.disks() if x["uuid"] == task["disk_uuid"]), None)
+        tiles = []
+        if err is None:
+            tiles.append(("Copied", f"{p.get('copied', 0):,} files", "new or changed"))
+            tiles.append(("Removed from the copy", f"{p.get('deleted', 0):,} files", "deleted on the NAS"))
+        if d and d.get("used") is not None and d.get("size"):
+            free = max(0, d["size"] - d["used"])
+            tiles.append(("Backup disk", f"{human_bytes(free)} free", f"of {human_bytes(d['size'])} · {round(d['used'] / d['size'] * 100)}% used"))
+        keep = int(task.get("keep_days", 30))
+        tiles.append(("Versions kept", f"{keep} days" if keep else "Off", "one per run" if keep else "a single copy is kept up to date"))
+        when = task.get("when", "plug")
+        nxt = {"plug": "When the disk is plugged in"}.get(when, f"Daily at {task.get('time', '')}"
+                                                          + (", and when the disk is plugged in" if when == "both" else ""))
+        started = time.strftime("%H:%M", time.localtime(p.get("started", time.time())))
+        finished = time.strftime("%H:%M", time.localtime(p.get("finished") or time.time()))
+        rows = [("Folders", ", ".join(it["label"] for it in items) or "–"),
+                ("Started · finished", f"{started} · {finished} ({took})"),
+                ("Next backup", nxt)]
+        if err:
+            return Mail(title=f"Backup {task['name']} failed", status="bad", label="Failed",
+                        lead=f"The backup to **{disk}** stopped after {took}.",
+                        note=f"**What went wrong:** {err}", tiles=tiles, rows=rows)
+        lead = f"Your folders were copied to **{disk}** in {took}."
+        if ejected:
+            lead += " The disk has been ejected and can be unplugged."
+        return Mail(title=f"Backup {task['name']}", status="ok", label="Completed", lead=lead, tiles=tiles, rows=rows)
 
     def _eject(self, disk: dict) -> str:
         try:
@@ -696,6 +732,8 @@ class Backup:
             if tid in self._stop:
                 return
             self._log(tid, f"{it['label']}: {counts['copied']:,} files copied, {counts['deleted']:,} deleted")
+            p["copied"] = p.get("copied", 0) + counts["copied"]              # for the email
+            p["deleted"] = p.get("deleted", 0) + counts["deleted"]
             if rc not in (0, 24):                              # 24: files vanished while copying
                 if any("No space left" in e for e in errors):
                     raise UserError("The backup disk is full")
@@ -746,6 +784,7 @@ class Backup:
                 self._log(tid, "Copied", file=f"{it['dest']}/Example {step + 1}.txt")
                 time.sleep(0.12)
             self._log(tid, f"{it['label']}: 10 files copied, 0 deleted")
+            p["copied"] = p.get("copied", 0) + 10
 
         snaps = [new] if off else sorted([v for v in old if v["name"] != new["name"]] + [new], key=lambda v: v["at"], reverse=True)
         if disk:                                   # folders in the Files sandbox, so Restore opens something

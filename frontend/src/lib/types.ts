@@ -341,6 +341,8 @@ export interface NotificationSettings {
   events: Record<string, boolean>;
   labels: Record<string, string>;
   smtp: boolean;
+  /** where the buttons in emails lead: the addresses Talon was opened with */
+  links?: { label: string; url: string }[];
 }
 
 export type Schedule = { kind: "manual" } | { kind: "interval"; minutes: number } | { kind: "daily"; time: string };

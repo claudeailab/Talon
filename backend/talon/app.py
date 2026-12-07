@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import tempfile
 import urllib.parse
 import html as htmllib
@@ -21,7 +22,7 @@ from pydantic import BaseModel
 from . import activity, thumbs, webconfig, __version__, notify
 from .syslog import SystemLog
 from .webdav import PREFIX as DAV_PREFIX, WebDav
-from .util import real_ip
+from .util import real_ip, via_tunnel
 from .auth import COOKIE, Sessions
 from .nas import Nas
 from .update import DemoUpdater, Updater, health as health_info
@@ -294,6 +295,17 @@ def create_app(cfg, platform) -> FastAPI:
                             secure=secure, max_age=cfg.session_hours * 3600, path="/")
         nas.state.log_activity(user, f"Signed in{how} from {client_ip(request)}", "info", "signin")
 
+    def web_away(request: Request) -> bool:
+        """Opened from outside the home network: through a tunnel or proxy, or by a name on the internet."""
+        if via_tunnel(request):
+            return True
+        host = (request.headers.get("host") or request.url.netloc).rsplit(":", 1)[0].strip("[]").lower()
+        try:
+            a = ipaddress.ip_address(host)
+            return not (a.is_private or a.is_loopback or a.is_link_local)
+        except ValueError:
+            return "." in host and not host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa"))
+
     def origin_of(request: Request) -> str:
         proto = request.headers.get("x-forwarded-proto") or request.url.scheme
         return f"{proto}://{request.headers.get('host') or request.url.netloc}"
@@ -366,7 +378,12 @@ def create_app(cfg, platform) -> FastAPI:
         return {"ok": True}
 
     @app.get("/api/auth/me")
-    def me(user: str = Depends(current_user)):
+    def me(request: Request, user: str = Depends(current_user)):
+        # the address this browser opened Talon with: the buttons in emails lead there
+        try:
+            nas.notifier.note_address(origin_of(request), web_away(request))
+        except Exception:   # noqa: BLE001 - never in the way of the page
+            pass
         return {"user": user, "version": updater.current, "demo": cfg.demo}
 
     # ------------------------------------------------------------ updates

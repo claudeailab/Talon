@@ -1,3 +1,7 @@
+## 1.0.261
+- Emails from Talon are designed and detailed (what a backup copied, free space, what to do about a disk problem), without pictures so Outlook shows them fully
+- A button in each email opens the right page of Talon, at the address picked up from your browser
+
 ## 1.0.260
 - Apps using WebDAV can no longer get round folder permissions or lose files: deleted and replaced items go to the recycle bin with their dates
 - Fixes found in a full review of the web interface: errors that showed as empty pages or endless spinners, uploads of an existing name (Replace or Skip), OneDrive sign-in on iPhone, and more

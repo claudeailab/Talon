@@ -74,6 +74,11 @@ function EmailTab() {
       <Row label="Send to" hint="Separate several addresses with commas; each alert is sent once, and again if it comes back">
         <TextField value={f.recipients} onChange={(v) => set("recipients", v)} error={error} placeholder="you@example.com" width="w-full sm:w-72" aria-label="Send to" />
       </Row>
+      <Row label="Buttons in emails open" hint="Picked up by itself from the address you open Talon with in your browser, at home and from outside">
+        <span className="text-[13px] break-all text-zinc-600 sm:text-right dark:text-zinc-300">
+          {d.links?.length ? d.links.map((l) => `${l.url} (${l.label.toLowerCase()})`).join(" · ") : "Not known yet: emails have no button until Talon is opened in a browser"}
+        </span>
+      </Row>
       <Section title="Send an email when" />
       <div className="grid md:grid-cols-2">
         {Object.entries(d.labels).map(([id, label]) => (

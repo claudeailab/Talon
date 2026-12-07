@@ -1168,6 +1168,12 @@
      },
      {
       "p": "Each alert is sent once, and again only if it clears and comes back."
+     },
+     {
+      "p": "Each email says what happened with the details (for a backup: what was copied, how much space is left on the backup disk, when the next one runs; for a disk problem: what to do) and has a button that opens the right page of Talon. The emails contain no pictures, so they look the same when your mail app blocks pictures (as Outlook does at first)."
+     },
+     {
+      "p": "The button leads to the address you open Talon with in your browser: Talon picks it up by itself, from home and from outside, and **Buttons in emails open** shows which. Until Talon has been opened in a browser, emails have no button."
      }
     ]
    },
