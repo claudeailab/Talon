@@ -7,6 +7,9 @@
       Writes version=... to $GITHUB_OUTPUT. Runs before the Mac starts, so a closed version
       or a wrong key costs no macOS minutes.
 
+  appstore.py prepare BUILD
+      The same as finish, for a build uploaded earlier (its version comes from Apple).
+
   appstore.py finish VERSION BUILD
       After the upload: waits until Apple has processed the build, gives it the notes of
       ios/WHATS_NEW.md in TestFlight and gets the App Store version ready: creates it (or
@@ -255,10 +258,19 @@ def finish(version, number):
         summary(f"- Not done: {p}")
 
 
+def prepare(number):
+    _, bundle = project()
+    build = wait_for_build(app(bundle)["id"], number)
+    version = call("GET", f"/v1/builds/{build['id']}/preReleaseVersion")["data"]["attributes"]["version"]
+    finish(version, number)
+
+
 def main():
     try:
         if sys.argv[1:2] == ["plan"]:
             plan()
+        elif sys.argv[1:2] == ["prepare"] and len(sys.argv) == 3 and sys.argv[2].isdigit():
+            prepare(sys.argv[2])
         elif sys.argv[1:2] == ["finish"] and len(sys.argv) == 4:
             finish(sys.argv[2], sys.argv[3])
         else:

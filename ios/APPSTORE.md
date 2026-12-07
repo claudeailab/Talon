@@ -69,6 +69,9 @@ check it → **Add for Review** → **Submit for Review**. The run's summary say
 If Apple refused a step (for example a version is still waiting for review), the summary says so
 and that step is done by hand. Keep `ios/WHATS_NEW.md` up to date with each app change.
 
+For a build already uploaded: **Run workflow** → type its build number in **Only get the App Store
+version ready with a build already uploaded** (box unticked). Nothing is uploaded; step 3 runs for that build.
+
 You can install it on your iPhone straight away with **TestFlight** (internal testing),
 no sideloading.
 
