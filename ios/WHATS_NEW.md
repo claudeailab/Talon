@@ -1,0 +1,5 @@
+- Selected files can be shared, saved to Photos, moved, copied or deleted, and Select All picks every file in the folder.
+- Photos and videos open with Share, Save to Photos and Delete buttons.
+- Help on the Photos and Settings tabs, and clearer messages when a folder name is not allowed.
+- Background backups shows one line per day, with the cause of each run.
+- Fixes for search, Recently deleted and the Share sheet.

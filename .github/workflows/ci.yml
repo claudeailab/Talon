@@ -13,10 +13,12 @@
 #   updates the notes of releases already published.
 # - pages: publishes site/ to https://claudeailab.github.io/Talon/ when the site, screenshots
 #   or logo changed (after the tests, when those ran too).
-# - appstore: only by hand, never by itself (Actions → CI → Run workflow → "Upload the
-#   iPhone app to App Store Connect", which does nothing else): signs the app with the App
-#   Store Connect API key in the repository secrets, checks it with Apple and uploads it; it
-#   then appears in TestFlight. Submitting it for review is always done by hand. See ios/APPSTORE.md.
+# - appstore-check → appstore → appstore-finish: only by hand, never by itself (Actions → CI →
+#   Run workflow → "Upload the iPhone app to App Store Connect", which does nothing else): asks
+#   Apple which version it still takes (raises a closed one), signs the app with the App Store
+#   Connect API key in the repository secrets, checks it with Apple and uploads it, then gets the
+#   App Store version ready (What's New from ios/WHATS_NEW.md, the build). Submitting it for
+#   review is always done by hand. See ios/APPSTORE.md and .github/scripts/appstore.py.
 # - screenshots: only by hand (Run workflow → "App Store screenshots", which does nothing else):
 #   the iPhone app in the simulator against a demo Talon; the pictures are the run's artifact.
 #   Nothing is sent to Apple. See ios/Screenshots/README.md.
@@ -251,11 +253,14 @@ jobs:
           fi
           gh release upload ios-app ios/Talon.ipa --clobber
 
-  appstore:
-    # only by hand (Run workflow, the App Store box ticked): nothing goes to Apple without the owner
+  appstore-check:
+    # only by hand (Run workflow, the App Store box ticked): nothing goes to Apple without the owner.
+    # Asks Apple which version to upload before the Mac starts (a closed version is raised).
     needs: changes
     if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore
-    runs-on: xcode-27          # GitHub's image with Xcode 27 (iOS 27 SDK)
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - name: Check the App Store Connect secrets
@@ -268,6 +273,27 @@ jobs:
           for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY APPLE_TEAM_ID; do
             [ -n "${!v}" ] || { echo "::error::Add the repository secret $v (see ios/APPSTORE.md)"; exit 1; }
           done
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - id: plan
+        name: Which version Apple still takes
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+        run: pip install -q pyjwt cryptography && python .github/scripts/appstore.py plan
+
+  appstore:
+    # the Mac: builds, signs, checks and uploads the version appstore-check chose
+    needs: appstore-check
+    runs-on: xcode-27          # GitHub's image with Xcode 27 (iOS 27 SDK)
+    steps:
+      - uses: actions/checkout@v7
+      - name: The App Store Connect key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+        run: |
           mkdir -p ~/.appstoreconnect/private_keys
           printf '%s\n' "$ASC_KEY" > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
       - name: Use the newest Xcode (Apple wants the iOS 27 SDK, Xcode 27, from April 2027)
@@ -283,9 +309,11 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          VERSION: ${{ needs.appstore-check.outputs.version }}
         run: |
           cd ios
           set -o pipefail
+          [ -n "$VERSION" ] || { echo "::error::No version from appstore-check"; exit 1; }
           key=~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           # each upload needs a higher build number: the run number of this workflow.
@@ -293,7 +321,7 @@ jobs:
           # distribution certificate (no new certificate per run; Apple allows only a few).
           xcodebuild archive -project Talon.xcodeproj -scheme Talon -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Talon.xcarchive \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" MARKETING_VERSION="$VERSION" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 40
           # An unsigned archive carries no entitlements, and the export keeps only those found
           # in the archive's signatures. Sign the extension, then the app, locally (no
@@ -338,7 +366,42 @@ jobs:
           xcrun altool --validate-app -f "$ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" \
             || { echo "::error::Apple's validation failed (see above); nothing was uploaded"; exit 1; }
           xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
-          echo "Uploaded build $GITHUB_RUN_NUMBER. It appears in App Store Connect → TestFlight in 5-30 minutes."
+          echo "Uploaded $VERSION, build $GITHUB_RUN_NUMBER."
+
+  appstore-finish:
+    # after the upload, on Linux (waiting on the Mac would cost ten times the minutes): raises
+    # ios/project.yml when Apple needed a higher version, waits until Apple has processed the
+    # build and gets the App Store version ready (What's New from ios/WHATS_NEW.md, the build).
+    # It never submits for review: that stays the owner's click in App Store Connect.
+    needs: [appstore-check, appstore]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: main }
+      - name: Raise the version in ios/project.yml
+        env:
+          VERSION: ${{ needs.appstore-check.outputs.version }}
+        run: |
+          old=$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)"/\1/p' ios/project.yml)
+          [ "$old" = "$VERSION" ] && exit 0
+          sed -i "s/^\( *MARKETING_VERSION: \)\".*\"/\1\"$VERSION\"/" ios/project.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "iPhone app $VERSION (uploaded to App Store Connect; $old was closed at Apple) [skip ci]"
+          git push -q origin HEAD:main || echo "::warning::Could not raise ios/project.yml to $VERSION; do it by hand"
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - name: Get the App Store version ready
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          VERSION: ${{ needs.appstore-check.outputs.version }}
+        run: |
+          pip install -q pyjwt cryptography
+          python .github/scripts/appstore.py finish "$VERSION" "$GITHUB_RUN_NUMBER"
 
   screenshots:
     # only by hand (Run workflow, the screenshots box ticked); nothing is sent to Apple

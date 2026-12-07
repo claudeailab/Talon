@@ -53,10 +53,21 @@ Add four secrets on GitHub: <https://github.com/claudeailab/Talon/settings/secre
 Nothing is uploaded by itself: a push to ios/ only builds the sideloaded IPA. Only when the owner says so, start the upload:
 
 <https://github.com/claudeailab/Talon/actions/workflows/ci.yml> → **Run workflow** → tick
-**Upload the iPhone app to App Store Connect** → **Run workflow**. About 10 minutes.
-The build appears in App Store Connect → **TestFlight** 5–30 minutes later (first time:
-answer the export compliance question: the app uses only standard HTTPS, so **None of
-the algorithms mentioned above**; it is already declared in the app).
+**Upload the iPhone app to App Store Connect** → **Run workflow**. The run does the rest:
+
+1. **appstore-check** (Linux, before the Mac starts) asks Apple which version it still takes.
+   If the version in `ios/project.yml` is already approved, in review or live, it uses the next
+   one (1.5 → 1.6) and raises `ios/project.yml` after the upload. No version bump by hand.
+2. **appstore** (Mac, about 10 minutes) builds, signs, has Apple check and uploads the app.
+3. **appstore-finish** (Linux) waits until Apple has processed the build (5–30 minutes), gives it
+   the text of `ios/WHATS_NEW.md` as TestFlight's "What to Test", and gets the App Store version
+   ready: creates it (or renames the one being prepared), sets **What's New** from the same file
+   and picks the build.
+
+Then only the review is left, by hand: App Store Connect → Talon NAS → the new iOS version →
+check it → **Add for Review** → **Submit for Review**. The run's summary says what was done.
+If Apple refused a step (for example a version is still waiting for review), the summary says so
+and that step is done by hand. Keep `ios/WHATS_NEW.md` up to date with each app change.
 
 You can install it on your iPhone straight away with **TestFlight** (internal testing),
 no sideloading.
