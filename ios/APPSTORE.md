@@ -64,6 +64,9 @@ Nothing is uploaded by itself: a push to ios/ only builds the sideloaded IPA. On
    ready: creates it (or renames the one being prepared), sets **What's New** from the same file
    and picks the build.
 
+After every upload **appstore-clean** revokes the signing certificates the run added (their keys are
+gone with GitHub's Mac; apps on the App Store and in TestFlight are not affected).
+
 Submitting for review: only after the owner said yes to that exact version and build. Then **Run workflow** →
 **Submit for Apple's review** → `1.5 304` (version, build). It refuses when the version has another build.
 Or by hand: App Store Connect → Talon NAS → the new iOS version →

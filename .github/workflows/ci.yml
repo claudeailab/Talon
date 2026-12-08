@@ -44,6 +44,10 @@ on:
         description: Submit for Apple's review, only after the owner's yes ("version build", e.g. "1.5 304"; nothing else runs)
         type: string
         default: ""
+      appstore_certs:
+        description: Signing certificates ("list", or the IDs to revoke; nothing else runs)
+        type: string
+        default: ""
       screenshots:
         description: Take the App Store screenshots in the iPhone simulator (nothing else runs)
         type: boolean
@@ -73,6 +77,7 @@ jobs:
           SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.screenshots || false }}
           PREPARE: ${{ github.event_name == 'workflow_dispatch' && inputs.appstore_build || '' }}
           SUBMIT: ${{ github.event_name == 'workflow_dispatch' && inputs.appstore_submit || '' }}
+          CERTS: ${{ github.event_name == 'workflow_dispatch' && inputs.appstore_certs || '' }}
         run: |
           if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             files=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "?")
@@ -84,6 +89,7 @@ jobs:
           if [ "$SCREENSHOTS" = true ]; then exit 0; fi           # the screenshots only
           if [ -n "$PREPARE" ]; then exit 0; fi                   # the App Store version only
           if [ -n "$SUBMIT" ]; then exit 0; fi                    # the review submission only
+          if [ -n "$CERTS" ]; then exit 0; fi                     # the certificates only
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then   # a manual run builds everything
             echo "talon=1" >> "$GITHUB_OUTPUT"; echo "ios=1" >> "$GITHUB_OUTPUT"; echo "site=1" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -269,10 +275,11 @@ jobs:
     # only by hand (Run workflow, the App Store box ticked): nothing goes to Apple without the owner.
     # Asks Apple which version to upload before the Mac starts (a closed version is raised).
     needs: changes
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore && inputs.appstore_build == '' && inputs.appstore_submit == ''
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore && inputs.appstore_build == '' && inputs.appstore_submit == '' && inputs.appstore_certs == ''
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.plan.outputs.version }}
+      certs: ${{ steps.certs.outputs.certs }}
     steps:
       - uses: actions/checkout@v7
       - name: Check the App Store Connect secrets
@@ -294,6 +301,13 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY: ${{ secrets.ASC_KEY }}
         run: pip install -q pyjwt cryptography && python .github/scripts/appstore.py plan
+      - id: certs
+        name: The signing certificates before the upload (the ones it adds are revoked afterwards)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+        run: python .github/scripts/appstore.py certs
 
   appstore:
     # the Mac: builds, signs, checks and uploads the version appstore-check chose
@@ -330,7 +344,7 @@ jobs:
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           # each upload needs a higher build number: the run number of this workflow.
           # Built unsigned: signing happens once, at the export below, with Apple's cloud-managed
-          # distribution certificate (no new certificate per run; Apple allows only a few).
+          # distribution certificate. Any certificate the run adds anyway is revoked by appstore-clean.
           xcodebuild archive -project Talon.xcodeproj -scheme Talon -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Talon.xcarchive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" MARKETING_VERSION="$VERSION" \
@@ -414,6 +428,49 @@ jobs:
         run: |
           pip install -q pyjwt cryptography
           python .github/scripts/appstore.py finish "$VERSION" "$GITHUB_RUN_NUMBER"
+
+  appstore-clean:
+    # after every upload, also a failed one: the Mac's automatic signing makes a new certificate
+    # each time, whose private key is gone with the Mac. Revokes the ones this run added.
+    needs: [appstore-check, appstore, appstore-finish]
+    if: always() && needs.appstore-check.result == 'success' && needs.appstore.result != 'skipped'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - name: Revoke the temporary signing certificates
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          BEFORE: ${{ needs.appstore-check.outputs.certs }}
+        run: |
+          pip install -q pyjwt cryptography
+          # shellcheck disable=SC2086
+          python .github/scripts/appstore.py clean $BEFORE
+
+  appstore-certs:
+    # only by hand: "list" lists the signing certificates; certificate IDs revoke those
+    needs: changes
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore_certs != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - name: Signing certificates
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          CERTS: ${{ inputs.appstore_certs }}
+        run: |
+          pip install -q pyjwt cryptography
+          if [ "$CERTS" = list ]; then python .github/scripts/appstore.py certs; exit 0; fi
+          [[ "$CERTS" =~ ^[A-Z0-9\ ]+$ ]] || { echo "::error::Certificate IDs only"; exit 1; }
+          # shellcheck disable=SC2086
+          python .github/scripts/appstore.py revoke $CERTS
 
   appstore-prepare:
     # only by hand (Run workflow, a build number given): what appstore-finish does, for a build

@@ -14,6 +14,18 @@
       Submits App Store version VERSION for Apple's review, only if build BUILD is the one it
       has (what the owner said yes to). Started by hand, after the owner's yes, each time.
 
+  appstore.py certs
+      Lists the signing certificates; writes their IDs to $GITHUB_OUTPUT (certs=- ID ID ...).
+
+  appstore.py clean - ID ID ...
+      Revokes every certificate not in the given list (the list taken before the upload): the
+      temporary ones the upload's automatic signing created. Their private keys went with the
+      build machine, so nothing can use them; apps on the App Store and in TestFlight are not
+      affected.
+
+  appstore.py revoke ID ...
+      Revokes the given certificates (leftovers of earlier uploads).
+
   appstore.py finish VERSION BUILD
       After the upload: waits until Apple has processed the build, gives it the notes of
       ios/WHATS_NEW.md in TestFlight and gets the App Store version ready: creates it (or
@@ -304,6 +316,37 @@ def submit(version, number):
     summary(f"Submitted version {version} (build {number}) for Apple's review.")
 
 
+def certificates():
+    certs = every("/v1/certificates", {"limit": "200"})
+    for c in certs:
+        a = c["attributes"]
+        print(f"{c['id']}  {a.get('certificateType')}  {a.get('displayName') or a.get('name')}"
+              f"  expires {(a.get('expirationDate') or '')[:10]}")
+    return certs
+
+
+def certs():
+    found = certificates()
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write("certs=- " + " ".join(c["id"] for c in found) + "\n")
+
+
+def revoke(ids):
+    for i in ids:
+        call("DELETE", f"/v1/certificates/{i}")
+        summary(f"Revoked the temporary signing certificate {i}.")
+
+
+def clean(known):
+    if known[:1] != ["-"]:
+        raise Apple("No list of the certificates from before the upload: nothing was revoked")
+    new = [c for c in certificates() if c["id"] not in set(known[1:])]
+    if not new:
+        print("The upload left no certificate behind")
+    revoke([c["id"] for c in new])
+
+
 def main():
     try:
         if sys.argv[1:2] == ["plan"]:
@@ -312,6 +355,12 @@ def main():
             prepare(sys.argv[2])
         elif sys.argv[1:2] == ["submit"] and len(sys.argv) == 4 and sys.argv[3].isdigit():
             submit(sys.argv[2], sys.argv[3])
+        elif sys.argv[1:2] == ["certs"]:
+            certs()
+        elif sys.argv[1:2] == ["clean"]:
+            clean(sys.argv[2:])
+        elif sys.argv[1:2] == ["revoke"] and len(sys.argv) > 2:
+            revoke(sys.argv[2:])
         elif sys.argv[1:2] == ["finish"] and len(sys.argv) == 4:
             finish(sys.argv[2], sys.argv[3])
         else:
