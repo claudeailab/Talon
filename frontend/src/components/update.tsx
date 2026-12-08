@@ -145,9 +145,6 @@ export function UpdateOverlay() {
       step={idx}
       within={done ? 1 : est ? est.within : 0}
     >
-      {!failed && !done && est && (
-        <div className="relative mt-4 max-w-xs text-xs text-indigo-200/60">Based on how long the last updates took on this NAS.</div>
-      )}
       {failed && st.error && (
         <div className="relative mt-6 w-full max-w-md rounded-2xl bg-rose-500/10 px-4 py-3 text-left text-[13px] text-rose-200 ring-1 ring-rose-400/25">{st.error}</div>
       )}

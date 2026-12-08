@@ -1,3 +1,6 @@
+## 1.0.264
+- The Talon update screen no longer explains where its time estimate comes from
+
 ## 1.0.263
 - Scheduled is simpler: one Plan tab lists what Talon will run, in order, with any problem and its fix under the job; pick a day of the week to see that day
 
