@@ -17,26 +17,37 @@ STATUS = {
 }
 NOTE = {"ok": ("#f0fdf4", "#166534"), "bad": ("#fef2f2", "#991b1b"),
         "warn": ("#fffbeb", "#92400e"), "info": ("#eef2ff", "#3730a3")}
-# Talon's logo as 17 x 17 colours (made from web/favicon.svg), drawn with table cells:
+# Talon's claw marks as 28 x 28 colours on the header's colour (made from docs/logo.svg), drawn with table cells:
 # a picture would be blocked by Outlook until the reader allows pictures.
 LOGO = """
-1e1b4b 201d4e 32326f 3f3e84 42418b 44438d 43418b 43418b 403c86 3f3a84 3c367f 3b357d 372e76 332a70 2b2261 1f1b4c 1e1b4b
-252357 3b3b7e 43438b 45448f 474692 474692 464591 44428e 433f8a 403b86 3e3882 3c357e 3a317b 372d76 362a72 302569 221c51
-2d2d68 414188 43438c 474793 494896 4a4a98 484694 474491 433f8c 423d89 3e3884 3d3680 3a317b 392e79 352973 342770 281d5b
-39397b 414089 45448f 474793 4b4b99 9094cc bcc5f3 a4ace6 605fa9 58549a a7abdb a2a8de 57539b 382d78 372a75 342670 2e2168
-3c3b81 424089 44428d 484794 4e4c9a cdd7fe c1ccfd b6c3fd a2aef3 7979b7 c8d2fe bbc7fe a4b1f3 443a86 362974 352672 30206b
-3e3c83 4f4e93 a6acdc a1a8e0 5959a4 9095d0 bac6fd aebcfc a6b2fc 7875c3 b0b9ef b1bffd a6b3fc 716bba 372975 342571 32216d
-3c3980 8789bf c6d1fd b9c6fd 9eaaee 4f4b98 9fa9e9 a7b6fc a8adfc 9a92e7 59549e a9b7fd a9adfc 978ce2 352774 352471 311f6c
-3c387e 4e4c91 b8c3f8 b0bdfc a6b2fc 6a66b5 6161ab a7b0fc aca8fc af9ffb 3f3482 888bd8 aca7fc ae9af8 352673 34226f 311e6d
-39347a 3c377f 6667ab a7b6fd a9acfc 8c82d7 413986 a0a0f0 aea3fc b39bfc 433685 5e55a4 afa0fc b194f8 352371 34226f 301c6a
-383278 39337b 3c357e 979ce8 ada6fc a18dea 3e3682 7d75c7 b19efc b696fc 3f317f 473988 b39bfc a17ee3 352271 321f6d 301b6a
-362e74 383179 39307a 6b66b4 b0a0fc a388e9 3b317e 6c5fb2 b498fc a884eb 372a78 382977 b695fc 7959b8 321f6e 321d6c 2e1867
-352c71 352d74 372e76 544a97 b49afc 9374d6 3a2e7a 584a9b b794fc 7c5cbb 372876 3c2b7a b087f2 412a7c 321d6c 301969 2e1767
-31276c 342a71 352a72 453884 b793fc 6b50aa 372a75 5e4a9f b48af6 432f80 352471 453182 4f358c 331e6c 2f1a69 301868 2c1364
-2e2366 31266c 33276e 4a3a88 a57ee6 3b2b77 362773 6b52ab 6548a3 34226f 342170 331f6d 311d6c 2f1a69 2f1868 2e1565 29135e
-271e5b 30236a 30226a 4e3c8a 453180 33246f 31226e 392673 31206d 33206e 301d6b 321c6b 2f1967 301767 2c1364 2d1362 261459
-1f1b4c 2b1e61 2f1f67 2f2067 302069 301f6a 301f6a 311d69 301d6b 301c69 2f1a68 2f1866 2e1666 2d1463 2c1162 2b125f 1f1a4c
-1e1b4b 1e1a4c 261b59 2c1c62 2b1b63 2f1c66 2e1a65 301b67 2d1866 2e1966 2d1664 2e1564 2a1160 2a135f 261459 1f1a4d 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 200040 202060 404060 404080 202060 200040 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 000040 200040 200040 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 202060 8080a0 c0c0e0 c0e0ff c0c0ff c0c0e0 6060a0 1e1b4b 1e1b4b 1e1b4b 202040 202060 6060a0 8080a0 6080a0 404060 202040 1e1b4b 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b a0c0e0 e0ffff c0e0ff c0e0ff c0c0ff c0c0ff c0e0ff 8080c0 1e1b4b 1e1b4b 606080 c0e0ff e0e0ff e0e0ff c0e0ff c0c0ff 6060a0 202040 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 404060 e0e0ff c0e0ff c0e0ff c0c0ff c0c0ff c0c0ff c0c0ff c0c0ff 606080 000040 c0c0e0 e0e0ff c0c0ff c0c0ff c0c0ff c0c0ff c0c0ff 404080 202040 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 404060 c0e0ff c0e0ff c0c0ff c0c0ff c0c0ff c0c0ff a0c0ff a0c0ff a0a0ff 1e1b4b a0a0e0 e0e0ff c0c0ff c0c0ff c0c0ff c0c0ff c0c0ff a0a0e0 1e1b4b 1e1b4b
+1e1b4b 200040 1e1b4b 404060 202060 1e1b4b 1e1b4b 1e1b4b a0a0c0 e0e0ff c0c0ff c0c0ff c0c0ff c0c0ff a0c0ff a0c0ff c0c0ff 6060a0 606080 e0e0ff c0c0ff c0c0ff c0c0ff a0c0ff a0c0ff c0c0ff 6060a0 200040
+1e1b4b 8080a0 c0c0e0 c0c0ff c0c0ff 80a0c0 402060 202040 202060 a0c0e0 c0c0ff c0c0ff c0c0ff a0c0ff a0c0ff a0c0ff a0c0ff a0a0ff 1e1b4b 8080c0 c0e0ff c0c0ff c0c0ff a0c0ff a0c0ff a0c0ff a0a0e0 1e1b4b
+8080c0 e0ffff c0e0ff c0e0ff c0c0ff c0e0ff a0a0e0 202060 200040 404080 c0c0ff c0c0ff c0c0ff a0c0ff a0c0ff a0c0ff a0a0ff c0c0ff 404080 1e1b4b a0c0e0 c0c0ff a0c0ff a0c0ff a0c0ff a0a0ff a0a0ff 404080
+c0c0e0 e0e0ff c0c0ff c0c0ff c0c0ff c0c0ff c0c0ff 8080c0 1e1b4b 200040 6060a0 c0c0ff a0c0ff a0c0ff a0c0ff a0a0ff a0a0ff c0c0ff 8080c0 000040 404080 c0c0ff a0c0ff a0c0ff a0a0ff a0a0ff c0a0ff 6060a0
+8080c0 e0e0ff c0c0ff c0c0ff c0c0ff c0c0ff a0c0ff a0c0ff 404080 202040 1e1b4b a0a0e0 a0c0ff a0c0ff a0c0ff a0a0ff a0a0ff c0a0ff a080e0 1e1b4b 202040 8080c0 a0c0ff a0a0ff a0a0ff a0a0ff c0a0ff 8080c0
+202060 a0c0e0 c0e0ff c0c0ff c0c0ff a0c0ff a0c0ff a0c0ff 8080e0 1e1b4b 202040 606080 a0c0ff a0a0ff a0a0ff a0a0ff a0a0ff c0a0ff a0a0ff 402060 200040 404080 a0c0ff a0a0ff a0a0ff a0a0ff c0a0ff a080e0
+200040 404060 c0c0ff c0c0ff a0c0ff a0c0ff a0c0ff a0a0ff a0a0ff 404060 1e1b4b 1e1b4b a0a0e0 a0c0ff a0a0ff a0a0ff a0a0ff a0a0ff c0a0ff 404080 1e1b4b 1e1b4b 8080e0 c0c0ff a0a0ff a0a0ff c0a0ff a080e0
+1e1b4b 200040 6060a0 c0c0ff a0c0ff a0c0ff a0a0ff a0a0ff c0c0ff 6060a0 202040 202040 6060a0 c0c0ff a0a0ff a0a0ff a0a0ff c0a0ff c0a0ff 404080 1e1b4b 202040 6060a0 c0c0ff a0a0ff c0a0ff c0a0ff a080e0
+1e1b4b 1e1b4b 1e1b4b a0a0e0 a0c0ff a0a0ff a0a0ff a0a0ff c0a0ff 8080c0 1e1b4b 1e1b4b 404060 a0a0ff a0a0ff a0a0ff c0a0ff c0a0ff c0a0ff 404080 1e1b4b 1e1b4b 404060 a0a0ff c0a0ff c0a0ff c0a0ff a080e0
+1e1b4b 1e1b4b 202040 406080 a0c0ff a0a0ff a0a0ff a0a0ff c0a0ff a080e0 1e1b4b 1e1b4b 1e1b4b 8080e0 c0a0ff a0a0ff c0a0ff c0a0ff c0a0ff 404080 1e1b4b 1e1b4b 1e1b4b a080e0 c0a0ff c0a0ff c0a0ff 8080c0
+1e1b4b 1e1b4b 1e1b4b 1e1b4b a0a0e0 a0c0ff a0a0ff a0a0ff c0a0ff a080e0 1e1b4b 1e1b4b 202040 6060a0 c0a0ff a0a0ff c0a0ff c0a0ff c0a0ff 402060 1e1b4b 1e1b4b 202040 8080c0 c0a0ff c0a0ff c0a0ff 6060a0
+1e1b4b 1e1b4b 1e1b4b 200040 6060a0 c0c0ff a0a0ff a0a0ff c0a0ff a080e0 202060 1e1b4b 202040 404080 c0a0ff c0a0ff c0a0ff c0a0ff a080e0 202060 1e1b4b 1e1b4b 202040 8060c0 c0a0ff c0a0ff c0a0ff 404080
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 404060 c0a0ff a0a0ff c0a0ff c0a0ff a080e0 1e1b4b 1e1b4b 1e1b4b 402060 c0a0ff c0a0ff c0a0ff c0a0ff a080e0 1e1b4b 1e1b4b 1e1b4b 202040 6060a0 c0a0ff c0a0ff a080e0 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b a0a0e0 c0a0ff c0a0ff c0a0ff a080e0 1e1b4b 1e1b4b 1e1b4b 202060 a0a0e0 c0a0ff c0a0ff c0a0ff 6060a0 202040 1e1b4b 1e1b4b 202040 6060a0 c0a0ff c0a0ff 604080 202040
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 202040 8080c0 c0a0ff c0a0ff c0a0ff 8060c0 202040 1e1b4b 1e1b4b 1e1b4b a080e0 c0a0ff c0a0ff c080ff 402060 1e1b4b 1e1b4b 1e1b4b 202040 6060a0 c0a0ff a080e0 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 202040 6060a0 c0a0ff c0a0ff c0a0ff 6040a0 202040 1e1b4b 1e1b4b 1e1b4b a080e0 c0a0ff c0a0ff 8060c0 202040 1e1b4b 1e1b4b 1e1b4b 202040 8060c0 c0a0ff 402060 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 202040 6060a0 c0a0ff c0a0ff c080ff 402060 1e1b4b 1e1b4b 1e1b4b 1e1b4b a080e0 c0a0ff c080ff 404060 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b a080e0 6040a0 202040 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 202040 604080 c0a0ff c0a0ff 8060c0 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b a080e0 c0a0ff 8060a0 202040 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 404080 1e1b4b 1e1b4b 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 202040 604080 c0a0ff c080ff 404080 1e1b4b 1e1b4b 1e1b4b 1e1b4b 202060 c0a0ff a080e0 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 202040 6040a0 e0a0ff 8060c0 202040 1e1b4b 1e1b4b 1e1b4b 202040 404080 c080ff 402060 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 002040 8060c0 a080e0 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 404080 404080 202040 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 8060c0 402060 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b
+1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b 1e1b4b
 """
 
 
@@ -50,11 +61,11 @@ def _logo() -> str:
             while j + 1 < len(row) and row[j + 1] == row[i]:
                 j += 1
             n = j - i + 1
-            cells.append(f'<td{" colspan=" + chr(34) + str(n) + chr(34) if n > 1 else ""} width="{2 * n}" height="2" bgcolor="#{row[i]}" '
-                         f'style="height:2px;font-size:1px;line-height:1px;mso-line-height-rule:exactly"></td>')
+            cells.append(f'<td{" colspan=" + chr(34) + str(n) + chr(34) if n > 1 else ""} width="{n}" height="1" bgcolor="#{row[i]}" '
+                         f'style="height:1px;font-size:1px;line-height:1px;mso-line-height-rule:exactly"></td>')
             i = j + 1
         out.append("<tr>" + "".join(cells) + "</tr>")
-    return ('<table role="presentation" cellpadding="0" cellspacing="0" width="34" style="border-collapse:collapse;width:34px">'
+    return ('<table role="presentation" cellpadding="0" cellspacing="0" width="28" style="border-collapse:collapse;width:28px">'
             + "".join(out) + "</table>")
 
 
@@ -136,7 +147,7 @@ def render(m: Mail, *, host: str, when: str, footer: str, links: List[Tuple[str,
     # header: the logo made of coloured cells, no picture
     h.append(f'<tr><td bgcolor="#1e1b4b" style="padding:16px 24px;background:#1e1b4b;border-radius:14px 14px 0 0">'
              f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-             f'<td width="34" style="width:34px">{_logo()}</td>'
+             f'<td width="28" style="width:28px">{_logo()}</td>'
              f'<td style="{td}padding-left:12px;color:#ffffff;font-size:16px;font-weight:bold">Talon</td>'
              f'<td align="right" style="{td}color:#c7d2fe;font-size:13px">{html.escape(host)} &middot; {html.escape(when)}</td>'
              f'</tr></table></td></tr>')

@@ -1,3 +1,6 @@
+## 1.0.262
+- Sharper Talon logo at the top of emails
+
 ## 1.0.261
 - Emails from Talon are designed and detailed (what a backup copied, free space, what to do about a disk problem), without pictures so Outlook shows them fully
 - A button in each email opens the right page of Talon, at the address picked up from your browser
