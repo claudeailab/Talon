@@ -1113,20 +1113,19 @@ export const GUIDE: Topic[] = [
     page: { to: "/scheduled", label: "Open Scheduled" },
     sections: [
       {
-        id: "tonight",
-        title: "Tonight, the week and all jobs",
+        id: "plan",
+        title: "Plan: what Talon will run",
         blocks: [
           { p: "The [Scheduled](/scheduled) page shows, in one place, everything Talon runs by itself: Talon and system updates, backups, OneDrive, virus scans, your scripts and, with SD-card protection on, the logs written to disk." },
-          { img: "scheduled-tonight", alt: "Scheduled → Tonight" },
+          { img: "scheduled-plan", alt: "Scheduled → Plan" },
           {
             list: [
-              "**Tonight**: the next 24 hours, one row per kind of job. Each bar is as long as the job took last time (striped when Talon has not seen it run yet, so the length is a guess). A red line marks where Talon or the NAS restarts, and a light bar how long an update may wait for running jobs. Click a bar to open the page where it is set. **Running now** lists the jobs running at this moment.",
-              "**Week**: the next 7 days, one row per day.",
-              "**All jobs**: every job with its schedule, its next run and how long it takes; **Change** opens the page where it is set.",
-              "**My scripts**: your own scheduled scripts (see below).",
+              "**In the next 24 hours, Talon will run**: each job at its time, in order, with how long it took last time (or about how long it takes, before it has run). **may restart the NAS** and **restarts Talon** mark the jobs that do. Click a job's name to open the page where it is set. Jobs that run many times a day, such as a OneDrive sync every 15 minutes, are on one line under **All day**.",
+              "**This week**: pick a day to see what runs then; the coloured dots show which kinds of jobs run that day.",
+              "**Running now**, at the top while jobs run: what is running, for how long and about how long is left.",
             ],
           },
-          { p: "At the top, Tonight says what could go wrong, for example a restart while a backup is still running, or two updates installing at the same time, each with a button such as **Move System updates to 05:00** that changes the time on its own page. Jobs that the rules make wait for each other are under **Show … jobs that will wait for another**: nothing goes wrong there." },
+          { p: "Under the title, Talon says whether anything could go wrong in the next 24 hours, for example a restart while a backup is still running, or two updates installing at the same time. The problem is shown under the job it concerns, with a button such as **Move System updates to 05:00** that changes the time on its own page. A job that the rules make wait for another has a short note instead: nothing goes wrong there." },
         ],
       },
       {

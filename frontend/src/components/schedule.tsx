@@ -1,11 +1,11 @@
-/* Scheduled → Tonight, Week, All jobs and Rules: everything Talon runs by itself, in one place. */
+/* Scheduled → Plan and Rules: everything Talon runs by itself, in one place. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { AlertTriangle, ArrowRight, CheckCircle2, Info } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { api } from "../lib/api";
 import { clock, cx, shortDate } from "../lib/format";
 import { useAction } from "../lib/hooks";
-import { Link, navigate } from "../lib/router";
+import { Link } from "../lib/router";
 import { Badge, Button, Card, PageLoader, Progress, ToggleRow } from "./ui";
 import { RowCard, Section } from "./rows";
 
@@ -87,17 +87,6 @@ export function took(seconds: number): string {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
-function itemTip(i: PlanItem): string {
-  return [
-    i.name,
-    `${clock(i.start)}–${clock(i.end)} · ${i.estimated ? "expected about" : "took"} ${took(i.end - i.start)}${i.estimated ? "" : " last time"}`,
-    i.restarts === "nas" ? "Restarts the NAS" : i.restarts === "talon" ? "Restarts Talon" : "",
-    i.sub,
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
-
 /* ---------------------------------------------------------------- what could go wrong */
 
 function ConflictRow({ c }: { c: Conflict }) {
@@ -128,43 +117,6 @@ function ConflictRow({ c }: { c: Conflict }) {
   );
 }
 
-function Conflicts({ list }: { list: Conflict[] }) {
-  const [showInfo, setShowInfo] = useState(false);
-  const bad = list.filter((c) => c.level !== "info");
-  const info = list.filter((c) => c.level === "info");
-  const error = bad.some((c) => c.level === "error");
-  return (
-    <Card
-      className={cx(
-        "mb-5 px-5 py-4",
-        bad.length ? (error ? "ring-rose-200 dark:ring-rose-500/30" : "ring-amber-200 dark:ring-amber-500/30") : "",
-      )}
-    >
-      <div className="flex items-center gap-2">
-        {bad.length ? (
-          <AlertTriangle className={cx("size-5", error ? "text-rose-600" : "text-amber-600")} />
-        ) : (
-          <CheckCircle2 className="size-5 text-emerald-600" />
-        )}
-        <h3 className="text-[15px] font-semibold">
-          {bad.length
-            ? `${bad.length} thing${bad.length === 1 ? "" : "s"} could go wrong in the next 24 hours`
-            : "Nothing should go wrong in the next 24 hours"}
-        </h3>
-      </div>
-      {bad.length > 0 && <div className="mt-1 divide-y divide-zinc-100 dark:divide-white/5">{bad.map((c, i) => <ConflictRow key={i} c={c} />)}</div>}
-      {info.length > 0 && (
-        <div className="mt-2">
-          <button type="button" onClick={() => setShowInfo(!showInfo)} className="text-[13px] font-medium text-brand-600 hover:underline dark:text-brand-400">
-            {showInfo ? "Hide" : "Show"} {info.length} job{info.length === 1 ? "" : "s"} that will wait for another (the rules handle {info.length === 1 ? "it" : "them"})
-          </button>
-          {showInfo && <div className="divide-y divide-zinc-100 dark:divide-white/5">{info.map((c, i) => <ConflictRow key={i} c={c} />)}</div>}
-        </div>
-      )}
-    </Card>
-  );
-}
-
 /* ---------------------------------------------------------------- running now */
 
 export function RunningList({ jobs }: { jobs: RunningJob[] }) {
@@ -192,264 +144,166 @@ export function RunningList({ jobs }: { jobs: RunningJob[] }) {
   );
 }
 
-/* ---------------------------------------------------------------- the timeline */
+/* ---------------------------------------------------------------- the plan: what Talon will do */
 
-function hourTicks(start: number, end: number, every: number): number[] {
-  const d = new Date(start * 1000);
-  d.setMinutes(0, 0, 0);
-  const out: number[] = [];
-  for (let t = d.getTime() / 1000 + 3600; t < end; t += 3600) if (new Date(t * 1000).getHours() % every === 0) out.push(t);
+const key = (ref: Ref, start: number) => `${JSON.stringify(ref)}@${start}`;
+const DAY = 86400;
+
+/** The days of the week picker: "Today" is the next 24 hours (tonight included), then each day. */
+function dayRanges(d: Overview): { label: string; sub: string; day: number; from: number; to: number }[] {
+  const out = [{ label: "Today", sub: shortDate(d.now), day: new Date(d.now * 1000).getDate(), from: d.now, to: d.now + DAY }];
+  for (let n = 1; n < 7; n++) {
+    const s = new Date(d.start * 1000);
+    s.setDate(s.getDate() + n);
+    const from = s.getTime() / 1000;
+    out.push({ label: s.toLocaleDateString(undefined, { weekday: "short" }), sub: shortDate(from), day: s.getDate(), from, to: from + DAY });
+  }
   return out;
 }
 
-function Bar({ i, start, span, problem, week }: { i: PlanItem; start: number; span: number; problem?: "error" | "warning"; week?: boolean }) {
-  const left = ((i.start - start) / span) * 100;
-  const width = ((i.end - i.start) / span) * 100;
-  const win = i.window && !week ? ((i.window * 3600) / span) * 100 : 0;
-  return (
-    <>
-      {win > 0 && (
-        <div
-          className="absolute top-2 h-6 rounded-md bg-violet-100/70 dark:bg-violet-500/10"
-          style={{ left: `${left}%`, width: `${Math.min(win, 100 - left)}%` }}
-          title={`May start until ${clock(i.start + i.window * 3600)} while it waits for running jobs`}
-        />
-      )}
-      <button
-        type="button"
-        onClick={() => navigate(i.where)}
-        title={itemTip(i)}
-        className={cx(
-          "absolute top-2 flex h-6 min-w-1.5 items-center overflow-hidden rounded-md px-1.5 text-[11px] whitespace-nowrap text-white",
-          COLOR[i.kind],
-          i.estimated && "bg-[repeating-linear-gradient(45deg,rgba(255,255,255,.25)_0_4px,transparent_4px_8px)] opacity-70",
-          problem === "error" && "outline-2 outline-offset-1 outline-rose-600",
-          problem === "warning" && "outline-2 outline-offset-1 outline-amber-500",
-        )}
-        style={{ left: `${left}%`, width: `${Math.max(Math.min(width, 100 - left), 0.4)}%` }}
-      >
-        {width > 6 ? i.name.replace(/^(Backup|Script|OneDrive:) /, "").replace(/[“”]/g, "") : ""}
-      </button>
-      {i.restarts && !week && (
-        <span
-          className="absolute top-1 h-8 w-0.5 rounded bg-rose-600"
-          style={{ left: `${Math.min(left + width, 99.7)}%` }}
-          title={i.restarts === "nas" ? "Restarts the NAS when a restart is needed" : "Restarts Talon"}
-        />
-      )}
-    </>
-  );
+/** One day's jobs: those that run a few times (in time order) and those that repeat all day. */
+function split(items: PlanItem[], from: number, to: number) {
+  const inDay = items.filter((i) => i.start >= from && i.start < to);
+  const count = new Map<string, number>();
+  for (const i of inDay) count.set(JSON.stringify(i.ref) + i.name, (count.get(JSON.stringify(i.ref) + i.name) ?? 0) + 1);
+  const often = (i: PlanItem) => (count.get(JSON.stringify(i.ref) + i.name) ?? 0) > 2;
+  const steps = inDay.filter((i) => !often(i)).sort((x, y) => x.start - y.start);
+  const repeat = new Map<string, PlanItem>();
+  for (const i of inDay) if (often(i) && !repeat.has(JSON.stringify(i.ref) + i.name)) repeat.set(JSON.stringify(i.ref) + i.name, i);
+  return { steps, repeat: [...repeat.values()] };
 }
 
-function Timeline({ d }: { d: Overview }) {
-  const span = d.end - d.start;
-  const problems = new Map<string, "error" | "warning">();
-  for (const c of d.conflicts)
-    if (c.level !== "info") {
-      const k = `${JSON.stringify(c.move.ref)}@${c.move.start}`;
-      if (problems.get(k) !== "error") problems.set(k, c.level as "error" | "warning");
-    }
-  const lanes = d.lanes.filter((l) => d.items.some((i) => lane(i.kind) === l.kind));
-  const ticks = hourTicks(d.start, d.end, 3);
+function Step({ i, conflicts, last }: { i: PlanItem; conflicts: Conflict[]; last: boolean }) {
+  const length = i.estimated ? `about ${took(i.end - i.start)}` : `took ${took(i.end - i.start)} last time`;
   return (
-    <Card className="mb-5 overflow-x-auto px-5 py-4">
-      <div className="min-w-[640px]">
-        <div className="relative ml-36 h-5 text-[11px] text-zinc-400">
-          {ticks.map((t) => (
-            <span key={t} className="absolute -translate-x-1/2" style={{ left: `${((t - d.start) / span) * 100}%` }}>
-              {clock(t)}
-            </span>
-          ))}
-        </div>
-        {lanes.map((l) => {
-          const items = d.items.filter((i) => lane(i.kind) === l.kind);
-          const names = [...new Set(items.map((i) => i.name))];
-          return (
-            <div key={l.kind} className="flex h-10 items-center border-t border-zinc-100 dark:border-white/5">
-              <div className="w-36 shrink-0 pr-2">
-                <div className="truncate text-[13px] font-medium">{l.name}</div>
-                <div className="truncate text-[11px] text-zinc-400">{names.length === 1 ? items[0].when || items[0].sub : `${names.length} jobs`}</div>
-              </div>
-              <div className="relative h-full flex-1 overflow-hidden">
-                {ticks.map((t) => (
-                  <span key={t} className="absolute inset-y-0 w-px bg-zinc-100 dark:bg-white/5" style={{ left: `${((t - d.start) / span) * 100}%` }} />
-                ))}
-                {items.map((i, n) => (
-                  <Bar key={n} i={i} start={d.start} span={span} problem={problems.get(`${JSON.stringify(i.ref)}@${i.start}`)} />
-                ))}
-              </div>
-            </div>
-          );
-        })}
-        {lanes.length === 0 && <div className="py-6 text-center text-sm text-zinc-500">Nothing is scheduled in the next 24 hours.</div>}
-        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-zinc-500">
-          <span className="flex items-center gap-1.5">
-            <i className="inline-block h-2.5 w-4 rounded-sm bg-emerald-600" />
-            took this long last time
-          </span>
-          <span className="flex items-center gap-1.5">
-            <i className="inline-block h-2.5 w-4 rounded-sm bg-emerald-600 opacity-60" />
-            expected (not seen yet)
-          </span>
-          <span className="flex items-center gap-1.5">
-            <i className="inline-block h-3 w-0.5 rounded bg-rose-600" />
-            restarts Talon or the NAS
-          </span>
-          <span className="flex items-center gap-1.5">
-            <i className="inline-block h-2.5 w-4 rounded-sm bg-violet-100 dark:bg-violet-500/20" />
-            may start later while it waits
-          </span>
-          <span className="flex items-center gap-1.5">
-            <i className="inline-block h-2.5 w-4 rounded-sm outline-2 outline-rose-600" />
-            could go wrong
-          </span>
-        </div>
+    <div className="flex gap-3">
+      <div className="w-12 shrink-0 pt-px text-right text-sm font-semibold tabular-nums">{clock(i.start)}</div>
+      <div className="relative flex w-3.5 shrink-0 justify-center">
+        {!last && <span className="absolute top-2 -bottom-2 w-0.5 bg-zinc-200 dark:bg-white/10" />}
+        <span className={cx("relative mt-1 size-3.5 rounded-full ring-4 ring-white dark:ring-zinc-900", COLOR[i.kind])} />
       </div>
-    </Card>
+      <div className="min-w-0 flex-1 pb-5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Link to={i.where} className="text-sm font-semibold [overflow-wrap:anywhere] hover:underline">
+            {i.name}
+          </Link>
+          {i.restarts && <Badge tone="red">{i.restarts === "nas" ? "may restart the NAS" : "restarts Talon"}</Badge>}
+        </div>
+        <div className="text-[13px] text-zinc-500 dark:text-zinc-400">
+          {[length, i.sub].filter(Boolean).join(" · ")}
+        </div>
+        {conflicts.map((c, n) =>
+          c.level === "info" ? (
+            <div key={n} className="mt-1 flex items-start gap-1.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+              <Info className="mt-0.5 size-3.5 shrink-0 text-sky-600" />
+              {c.text}
+            </div>
+          ) : (
+            <div
+              key={n}
+              className={cx(
+                "mt-2 rounded-lg px-3 py-2",
+                c.level === "error" ? "bg-rose-50 dark:bg-rose-500/10" : "bg-amber-50 dark:bg-amber-500/10",
+              )}
+            >
+              <ConflictRow c={c} />
+            </div>
+          ),
+        )}
+      </div>
+    </div>
   );
 }
 
-export function TonightTab() {
-  const q = useOverview(1);
+export function PlanTab() {
+  const q = useOverview(7);
+  const [day, setDay] = useState(0);
   if (!q.data) return <PageLoader />;
   const d = q.data;
+  const days = dayRanges(d);
+  const pick = days[day];
+  const { steps, repeat } = split(d.items, pick.from, pick.to);
+  const byItem = new Map<string, Conflict[]>();
+  for (const c of d.conflicts) {
+    const k = key(c.move.ref, c.move.start);
+    byItem.set(k, [...(byItem.get(k) ?? []), c]);
+  }
+  const bad = d.conflicts.filter((c) => c.level !== "info").length;
+  const kinds = d.lanes.filter((l) => d.items.some((i) => lane(i.kind) === l.kind));
   return (
     <>
-      <Conflicts list={d.conflicts} />
       {d.running.length > 0 && (
         <Card className="mb-5 px-5 py-4">
           <h3 className="mb-1 text-[15px] font-semibold">Running now</h3>
           <RunningList jobs={d.running} />
         </Card>
       )}
-      <Timeline d={d} />
-    </>
-  );
-}
-
-/* ---------------------------------------------------------------- the week */
-
-export function WeekTab() {
-  const q = useOverview(7);
-  if (!q.data) return <PageLoader />;
-  const d = q.data;
-  const days = Array.from({ length: 7 }, (_, n) => {
-    const s = new Date(d.start * 1000);
-    s.setDate(s.getDate() + n);
-    return s.getTime() / 1000;
-  });
-  const kinds = d.lanes.filter((l) => d.items.some((i) => lane(i.kind) === l.kind));
-  return (
-    <Card className="overflow-x-auto px-5 py-4">
-      <div className="min-w-[640px]">
-        <div className="relative ml-28 h-5 text-[11px] text-zinc-400">
-          {[0, 3, 6, 9, 12, 15, 18, 21].map((h) => (
-            <span key={h} className="absolute -translate-x-1/2" style={{ left: `${(h / 24) * 100}%` }}>
-              {clock(days[0] + h * 3600)}
-            </span>
+      <div className="grid items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
+        <Card className="px-5 py-4">
+          <h3 className="text-[15px] font-semibold">{day === 0 ? "In the next 24 hours, Talon will run" : `On ${pick.label} ${pick.sub}, Talon will run`}</h3>
+          <div className={cx("mt-0.5 mb-4 flex items-center gap-1.5 text-[13px]", bad ? "text-amber-700 dark:text-amber-400" : "text-zinc-500")}>
+            {bad ? <AlertTriangle className="size-3.5" /> : <CheckCircle2 className="size-3.5 text-emerald-600" />}
+            {bad
+              ? `${bad} thing${bad === 1 ? "" : "s"} could go wrong in the next 24 hours: see below`
+              : "Nothing should go wrong in the next 24 hours"}
+          </div>
+          {steps.map((i, n) => (
+            <Step key={key(i.ref, i.start) + i.name} i={i} conflicts={day === 0 || i.start < d.now + DAY ? (byItem.get(key(i.ref, i.start)) ?? []) : []} last={n === steps.length - 1} />
           ))}
-        </div>
-        {days.map((s, n) => {
-          const e = n < 6 ? days[n + 1] : d.end;
-          const items = d.items.filter((i) => i.start >= s && i.start < e);
-          const span = e - s;
-          return (
-            <div key={s} className="flex h-10 items-center border-t border-zinc-100 dark:border-white/5">
-              <div className="w-28 shrink-0 text-[13px] font-medium">
-                {new Date(s * 1000).toLocaleDateString(undefined, { weekday: "short" })} <span className="font-normal text-zinc-400">{shortDate(s)}</span>
-              </div>
-              <div className="relative h-full flex-1 overflow-hidden">
-                {[3, 6, 9, 12, 15, 18, 21].map((h) => (
-                  <span key={h} className="absolute inset-y-0 w-px bg-zinc-100 dark:bg-white/5" style={{ left: `${(h / 24) * 100}%` }} />
-                ))}
-                {n === 0 && d.now > s && d.now < e && (
-                  <span className="absolute inset-y-0 z-10 w-0.5 bg-brand-500" style={{ left: `${((d.now - s) / span) * 100}%` }} title="Now" />
-                )}
-                {items.map((i, k) => (
-                  <Bar key={k} i={i} start={s} span={span} week />
-                ))}
-              </div>
+          {steps.length === 0 && <div className="py-4 text-sm text-zinc-500">Nothing runs at a set time on this day.</div>}
+          {repeat.length > 0 && (
+            <div className="mt-1 ml-[5.375rem] text-[13px] text-zinc-500 dark:text-zinc-400">
+              All day:{" "}
+              {repeat.map((i, n) => (
+                <span key={n}>
+                  {n > 0 && " · "}
+                  <Link to={i.where} className="hover:underline">
+                    {i.name.replace(/^Script /, "")}
+                  </Link>{" "}
+                  {i.when.toLowerCase()}
+                </span>
+              ))}
             </div>
-          );
-        })}
-        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-zinc-500">
-          {kinds.map((k) => (
-            <span key={k.kind} className="flex items-center gap-1.5">
-              <i className={cx("inline-block h-2.5 w-4 rounded-sm", COLOR[k.kind])} />
-              {k.name}
-            </span>
-          ))}
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-/* ---------------------------------------------------------------- every job, one line each */
-
-export function AllJobsTab() {
-  const q = useOverview(7);
-  if (!q.data) return <PageLoader />;
-  const seen = new Map<string, PlanItem>();
-  // the next run of each job: runs that already started today are not "next"
-  for (const i of q.data.items) {
-    if (i.start < q.data.now) continue;
-    const k = `${JSON.stringify(i.ref)}|${i.name}`;
-    if (!seen.has(k) || i.start < seen.get(k)!.start) seen.set(k, i);
-  }
-  const jobs = [...seen.values()];
-  const order = q.data.lanes.map((l) => l.kind as string);
-  jobs.sort((a, b) => order.indexOf(lane(a.kind)) - order.indexOf(lane(b.kind)) || a.start - b.start);
-  return (
-    <Card className="overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-zinc-100 text-left text-xs font-medium text-zinc-500 dark:border-white/5">
-              <th className="px-5 py-3">Job</th>
-              <th className="hidden px-3 py-3 md:table-cell">Schedule</th>
-              <th className="px-3 py-3">Next run</th>
-              <th className="hidden px-3 py-3 sm:table-cell">Takes</th>
-              <th className="px-3 py-3" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-100 dark:divide-white/5">
-            {jobs.map((i) => (
-              <tr key={`${JSON.stringify(i.ref)}|${i.name}`}>
-                <td className="px-5 py-3">
-                  <div className="flex items-center gap-2">
-                    <span className={cx("size-2.5 shrink-0 rounded-full", COLOR[i.kind])} />
-                    <span className="font-medium [overflow-wrap:anywhere]">{i.name}</span>
-                    {i.restarts && <Badge tone="red">{i.restarts === "nas" ? "Restarts the NAS" : "Restarts Talon"}</Badge>}
+          )}
+        </Card>
+        <Card className="order-first px-5 py-4 lg:order-none">
+          <h3 className="text-[15px] font-semibold">This week</h3>
+          <div className="text-[13px] text-zinc-500">Pick a day to see what runs then.</div>
+          <div className="mt-3 grid grid-cols-7 gap-1.5">
+            {days.map((x, n) => {
+              const dots = [...new Set(split(d.items, x.from, x.to).steps.map((i) => lane(i.kind)))];
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setDay(n)}
+                  className={cx(
+                    "min-w-0 rounded-lg px-0.5 py-2 text-center text-xs",
+                    n === day ? "bg-brand-50 ring-2 ring-brand-500 dark:bg-brand-500/15" : "bg-zinc-100 hover:bg-zinc-200 dark:bg-white/5 dark:hover:bg-white/10",
+                  )}
+                >
+                  <div className="overflow-hidden text-[11.5px] font-semibold text-ellipsis whitespace-nowrap sm:text-[13px]">{x.label}</div>
+                  <div className="text-zinc-500">{x.day}</div>
+                  <div className="mt-1.5 flex min-h-2 flex-wrap justify-center gap-0.5">
+                    {dots.map((k) => (
+                      <span key={k} className={cx("size-2 rounded-full", COLOR[k])} />
+                    ))}
                   </div>
-                  {i.sub && <div className="mt-0.5 ml-4.5 text-xs text-zinc-500">{i.sub}</div>}
-                  <div className="mt-0.5 ml-4.5 text-xs text-zinc-500 md:hidden">{i.when}</div>
-                </td>
-                <td className="hidden px-3 whitespace-nowrap text-zinc-600 md:table-cell dark:text-zinc-400">{i.when}</td>
-                <td className="px-3 whitespace-nowrap text-zinc-600 dark:text-zinc-400">
-                  {shortDate(i.start)} {clock(i.start)}
-                </td>
-                <td className="hidden px-3 whitespace-nowrap text-zinc-600 sm:table-cell dark:text-zinc-400">
-                  {i.estimated ? `about ${took(i.end - i.start)}` : took(i.end - i.start)}
-                </td>
-                <td className="px-3 text-right">
-                  <Link to={i.where} className="inline-flex items-center gap-1 text-[13px] font-medium whitespace-nowrap text-brand-600 hover:underline dark:text-brand-400">
-                    Change <ArrowRight className="size-3.5" />
-                  </Link>
-                </td>
-              </tr>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
+            {kinds.map((k) => (
+              <span key={k.kind} className="flex items-center gap-1.5">
+                <i className={cx("inline-block size-2 rounded-full", COLOR[k.kind])} />
+                {k.name}
+              </span>
             ))}
-            {jobs.length === 0 && (
-              <tr>
-                <td colSpan={5} className="px-5 py-8 text-center text-zinc-500">
-                  Nothing is scheduled in the next 7 days.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+          </div>
+        </Card>
       </div>
-    </Card>
+    </>
   );
 }
 

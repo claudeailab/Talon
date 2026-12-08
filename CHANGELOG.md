@@ -1,3 +1,6 @@
+## 1.0.263
+- Scheduled is simpler: one Plan tab lists what Talon will run, in order, with any problem and its fix under the job; pick a day of the week to see that day
+
 ## 1.0.262
 - Sharper Talon logo at the top of emails
 

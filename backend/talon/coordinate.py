@@ -459,7 +459,7 @@ class Coordinator:
             n.scheduler.update(t["id"], {**t, "schedule": {**t["schedule"], "time": new_time}}, user)
         else:
             raise UserError("This job can't be moved here")
-        self.state.log_activity(user, f"Moved a scheduled job to {new_time} (Scheduled → Tonight)", "info", "settings")
+        self.state.log_activity(user, f"Moved a scheduled job to {new_time} (Scheduled → Plan)", "info", "settings")
 
     def overview(self, days: int = 1) -> dict:
         now = time.time()

@@ -7,7 +7,7 @@ import { ago, bytes, cx, dateTime, sameValue } from "../lib/format";
 import { useAction, useFollow } from "../lib/hooks";
 import type { ScheduledTask, TaskRun, TaskSchedule } from "../lib/types";
 import { Badge, Button, Card, ConfirmDialog, Empty, Field, IconButton, Input, Menu, MenuItem, Modal, PageHeader, PageLoader, Progress, Select, Tabs, TimeInput } from "../components/ui";
-import { AllJobsTab, RulesTab, TonightTab, WeekTab, took } from "../components/schedule";
+import { PlanTab, RulesTab, took } from "../components/schedule";
 import { useSearch } from "../lib/router";
 import { ToggleBox } from "./OneDrive";
 
@@ -45,11 +45,9 @@ function firstLine(script: string): string {
   return lines.length > 1 ? `Script · ${lines.length} lines` : (lines[0] ?? "");
 }
 
-type TabId = "tonight" | "week" | "jobs" | "scripts" | "rules";
+type TabId = "plan" | "scripts" | "rules";
 const TABS: { value: TabId; label: string }[] = [
-  { value: "tonight", label: "Tonight" },
-  { value: "week", label: "Week" },
-  { value: "jobs", label: "All jobs" },
+  { value: "plan", label: "Plan" },
   { value: "scripts", label: "My scripts" },
   { value: "rules", label: "Rules" },
 ];
@@ -57,14 +55,14 @@ const TABS: { value: TabId; label: string }[] = [
 export default function ScheduledPage() {
   const tabOf = (search: string): TabId => {
     const t = new URLSearchParams(search).get("tab");
-    return TABS.some((x) => x.value === t) ? (t as TabId) : "tonight";
+    return TABS.some((x) => x.value === t) ? (t as TabId) : "plan";
   };
   const [tab, setTab] = useState<TabId>(() => tabOf(location.search));
   const search = useSearch();
   useEffect(() => setTab(tabOf(search)), [search]);
   const change = (t: TabId) => {
     setTab(t);
-    history.replaceState(null, "", t === "tonight" ? location.pathname : `${location.pathname}?tab=${t}`);
+    history.replaceState(null, "", t === "plan" ? location.pathname : `${location.pathname}?tab=${t}`);
   };
   const [newTask, setNewTask] = useState(0);
   return (
@@ -83,9 +81,7 @@ export default function ScheduledPage() {
       <div className="mb-5">
         <Tabs value={tab} onChange={change} tabs={TABS} />
       </div>
-      {tab === "tonight" && <TonightTab />}
-      {tab === "week" && <WeekTab />}
-      {tab === "jobs" && <AllJobsTab />}
+      {tab === "plan" && <PlanTab />}
       {tab === "scripts" && <ScriptsTab newTask={newTask} />}
       {tab === "rules" && <RulesTab />}
     </>
