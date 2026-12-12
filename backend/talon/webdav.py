@@ -39,7 +39,7 @@ from xml.etree import ElementTree as ET
 from starlette.requests import Request
 
 from . import thumbs
-from .util import UserError, real_ip, via_tunnel, write_atomic
+from .util import UserError, natural, real_ip, via_tunnel, write_atomic
 from .restore import KEEP_DAYS, RECYCLE
 from .folderperms import has_default_acl
 from starlette.responses import FileResponse, JSONResponse, Response
@@ -447,7 +447,7 @@ class WebDav:
         if not parts:
             entries.append(([], None, None))
             if depth != "0":
-                for name, (share, _a) in sorted(self._shares(user).items(), key=lambda x: x[0].lower()):
+                for name, (share, _a) in sorted(self._shares(user).items(), key=lambda x: natural(x[0])):
                     entries.append(([name], os.stat(share["path"]), share["path"]))
         else:
             target, share, access = self._resolve(user, parts)
@@ -460,7 +460,7 @@ class WebDav:
                 root = os.path.realpath(share["path"])
                 admin = self._admin(user)
                 with os.scandir(target) as it:
-                    for e in sorted(it, key=lambda e: e.name.lower()):
+                    for e in sorted(it, key=lambda e: natural(e.name)):
                         if e.name in HIDDEN or e.name.startswith(".talon-upload-"):
                             continue
                         # a folder with custom permissions this user may not open: not even its name
@@ -625,7 +625,7 @@ class WebDav:
         if not parts:
             # volumes first (administrators): a shared folder inside one is then not searched twice
             for name, (share, a) in sorted(self._shares(user).items(),
-                                           key=lambda x: (not x[0].startswith(VOLUME_PREFIX), x[0].lower())):
+                                           key=lambda x: (not x[0].startswith(VOLUME_PREFIX), natural(x[0]))):
                 roots.append(([name], share["path"], share, a))
         else:
             target, share, a = self._resolve(user, parts)
@@ -653,7 +653,7 @@ class WebDav:
                 where, folder = todo.popleft()
                 try:
                     with os.scandir(folder) as it:
-                        entries = sorted(it, key=lambda e: e.name.lower())
+                        entries = sorted(it, key=lambda e: natural(e.name))
                 except OSError:
                     continue
                 for e in entries:
@@ -698,7 +698,7 @@ class WebDav:
     # ------------------------------------------------------------ GET
     def _get(self, req: Request, user: str, parts: List[str]) -> Response:
         if not parts:
-            return self._listing(user, [], [(n, True) for n in sorted(self._shares(user), key=str.lower)])
+            return self._listing(user, [], [(n, True) for n in sorted(self._shares(user), key=natural)])
         target, share, access = self._resolve(user, parts)
         if not os.path.exists(target):
             raise DavError(404, "Not found")
@@ -708,7 +708,7 @@ class WebDav:
                             if e.name not in HIDDEN and not e.name.startswith(".talon-upload-")
                             and (admin or not e.is_dir(follow_symlinks=False)
                                  or self._folder_access(user, share, root, e.path, access) != "none")),
-                           key=lambda x: (not x[1], x[0].lower()))
+                           key=lambda x: (not x[1], natural(x[0])))
             return self._listing(user, [share["name"]] + parts[1:], items)
         st = os.stat(target)
         return FileResponse(target, stat_result=st, headers={"ETag": _etag(st), "Last-Modified": _http_date(st.st_mtime)},
@@ -988,7 +988,7 @@ class WebDav:
         self._save_live()
 
     def connections(self) -> List[dict]:
-        """Who used WebDAV in the last day and what they are doing, newest first; for administrators."""
+        """Who used WebDAV in the last day and what they are doing, by name; for administrators."""
         now = time.time()
         out = []
         with self._lock:
@@ -1013,8 +1013,7 @@ class WebDav:
         if self.demo and not out:
             out = _demo_connections(now)
         self._save_live(force=True)
-        rank = {"uploading": 0, "done": 1, "idle": 2}
-        return sorted(out, key=lambda c: (rank[c["status"]], -c["last_seen"]))
+        return sorted(out, key=lambda c: natural(c["user"]))
 
     # ------------------------------------------------------------ activity (summarised)
     def _count(self, user: str, share: str, what: str) -> None:

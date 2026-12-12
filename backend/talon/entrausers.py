@@ -21,7 +21,7 @@ import time
 from typing import Callable, List, Optional
 
 from . import entra
-from .util import UserError
+from .util import UserError, by_name, natural
 
 PENDING_SECONDS = 900
 DEMO_DIRECTORY = [
@@ -91,11 +91,11 @@ class EntraUsers:
             if words and not all(w in f"{p['name']} {p['upn']} {p['email']}".lower() for w in words):
                 continue
             out.append({**p, "added": p["id"] in added})
-        out.sort(key=lambda p: p["name"].lower())
+        out.sort(key=lambda p: natural(p["name"]))
         return out
 
     def list(self) -> List[dict]:
-        return sorted(self._users().values(), key=lambda u: u["name"].lower())
+        return by_name(self._users().values())
 
     def add(self, ids: List[str], actor: str) -> int:
         people = {p["id"]: p for p in self.directory()}

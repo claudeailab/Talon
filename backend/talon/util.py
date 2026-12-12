@@ -104,6 +104,16 @@ def human_bytes(n: float) -> str:
     return f"{n:.1f} {units[i]}" if i else f"{int(n)} B"
 
 
+def natural(text) -> list:
+    """Sort key: alphabetical, case ignored, numbers in order ("Disk 2" before "Disk 10")."""
+    return [int(p) if p.isdigit() else p.casefold() for p in re.split(r"(\d+)", str(text or ""))]
+
+
+def by_name(items: Iterable[dict], key: str = "name") -> list:
+    """Lists shown in Talon are alphabetical (by name, or another text field)."""
+    return sorted(items, key=lambda x: natural(x.get(key)))
+
+
 def unique(items: Iterable[str]) -> list:
     seen, out = set(), []
     for x in items:

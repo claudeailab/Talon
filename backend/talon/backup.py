@@ -31,7 +31,7 @@ import uuid
 from typing import Dict, List, Optional
 
 from .scheduler import parse_progress
-from .util import DATE_FORMATS, UserError, date_pattern, run, write_atomic
+from .util import DATE_FORMATS, UserError, by_name, date_pattern, natural, run, write_atomic
 
 ROOT_DIR = "Talon Backup"
 DEFAULT_LABEL = "Talon Backup"               # the name of a disk Talon prepares, unless another is chosen
@@ -191,7 +191,7 @@ class Backup:
                 items = self.nas.files.list(v["name"], "")["items"]
             except UserError:
                 continue
-            folders = sorted((i["name"] for i in items if i["folder"] and i["name"] != "lost+found"), key=str.lower)
+            folders = sorted((i["name"] for i in items if i["folder"] and i["name"] != "lost+found"), key=natural)
             sizes = self._folder_sizes(v["name"])
             out.append({"volume": v["name"], "used": v["used"],
                         "folders": [{"name": f, "size": sizes.get(f)} for f in folders]})
@@ -255,14 +255,14 @@ class Backup:
     def info(self) -> dict:
         disks = {d["uuid"]: d for d in self.disks()}
         tasks = []
-        for t in sorted(self._tasks().values(), key=lambda t: t["name"].lower()):
+        for t in by_name(self._tasks().values()):
             d = disks.get(t["disk_uuid"])
             tasks.append({**t, "sources": self._sources(t), "connected": bool(d), "disk": d,
                           "progress": self.progress.get(t["id"], {"state": "idle"}),
                           "snapshots": self._snapshots(t, d) if d else norm_versions(t.get("snapshots_seen")),
                           # how full the disk is: now while it is mounted, else as after the last run
                           "usage": {"used": d["used"], "total": d["size"]} if d and d.get("used") is not None else t.get("usage")})
-        return {"tasks": tasks, "disks": list(disks.values()), "prepare": self.blank_disks(),
+        return {"tasks": tasks, "disks": list(disks.values()), "prepare": by_name(self.blank_disks()),
                 "sources": self.sources(),
                 "backup_dir": os.path.relpath(self._base("/"), "/")}
 
@@ -287,7 +287,7 @@ class Backup:
             usage = {"used": d["used"], "total": d["size"]} if d and d.get("used") is not None else t.get("usage")
             if usage:
                 e["used"], e["total"] = usage["used"], usage["total"]
-        return sorted(out.values(), key=lambda e: e["name"].lower())
+        return sorted(out.values(), key=lambda e: natural(e["name"]))
 
     def _clean(self, data: dict, old: Optional[dict], preparing: bool = False) -> dict:
         name = str(data.get("name", (old or {}).get("name", ""))).strip()

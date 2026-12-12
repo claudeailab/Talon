@@ -33,7 +33,7 @@ import time
 import uuid
 from typing import Dict, List, Optional, Tuple
 
-from .util import UserError
+from .util import UserError, natural
 
 CHUNK = 1024 * 1024
 HEAD = 64 * 1024
@@ -282,7 +282,7 @@ class Duplicates:
                     groups += [fg for fg in full.values() if len(fg) > 1]
             out = []
             for i, g in enumerate(sorted(groups, key=lambda g: -g[0]["size"] * (len(g) - 1))):
-                g.sort(key=lambda f: f["path"].lower())
+                g.sort(key=lambda f: natural(f["path"]))
                 keep, reason = self.suggest(g)
                 out.append({"id": f"g{i}", "size": g[0]["size"], "files": g, "keep": keep, "reason": reason,
                             "fixable": any(f["writable"] for j, f in enumerate(g) if j != keep)})

@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from typing import Optional, Tuple
 
-from .util import UserError
+from .util import UserError, natural
 
 LOGIN = "https://login.microsoftonline.com"
 GRAPH = "https://graph.microsoft.com/v1.0"
@@ -361,4 +361,4 @@ def list_items(token: str, path: str) -> list:
     data = graph(token, url + "?$select=name,folder,file,size&$top=999")
     items = [{"name": i["name"], "folder": "folder" in i, "size": i.get("size") or 0}
              for i in data.get("value", []) if "folder" in i or "file" in i]
-    return sorted(items, key=lambda i: (not i["folder"], i["name"].lower()))
+    return sorted(items, key=lambda i: (not i["folder"], natural(i["name"])))

@@ -26,7 +26,8 @@ from .notify import Notifier
 from .scheduler import Scheduler
 from .state import State
 from .util import (DATE_FORMATS, TIME_FORMATS, NFS_CLIENT_RE, RESERVED_SHARES, SHARE_NAME_RE, USER_NAME_RE,
-                   VOLUME_NAME_RE, UserError, human_bytes, require, unique, write_atomic)
+                   VOLUME_NAME_RE, UserError, by_name, human_bytes, natural, require, unique,
+                   write_atomic)
 
 MIN_VOLUME = 2**30                     # smallest volume on a RAID array: 1 GB
 SYSTEM_MOUNTS = {"/", "/boot", "/boot/efi", "/boot/firmware", "/usr", "/var", "/home",
@@ -313,7 +314,7 @@ class Nas:
         limits = self.thresholds()
         for d in out:   # the "Disk too hot" alert threshold for this kind of disk
             d["temp_limit"] = limits[f"temp_{self._temp_kind(d)}"]
-        return out
+        return by_name(out)
 
     # ---------------------------------------------------------------- alert thresholds
     THRESHOLDS = {"temp_hdd": 55, "temp_ssd": 65, "temp_nvme": 75,
@@ -462,7 +463,7 @@ class Nas:
             item["fault_tolerance"] = raid.fault_tolerance(
                 r["level"], len([m for m in item["members"] if m["state"] != "spare"]) or 1)
             out.append(item)
-        return out
+        return by_name(out)
 
     @staticmethod
     def _array_status(a: dict):
@@ -742,7 +743,7 @@ class Nas:
             if item["status"] == "healthy" and not item["mounted"]:
                 item["status"], item["status_detail"] = "unmounted", "Filesystem is not mounted"
             out.append(item)
-        return out
+        return by_name(out)
 
     def volume_sources(self) -> dict:
         """RAID arrays with free space, and unused disks, a volume can be created on."""
@@ -897,7 +898,7 @@ class Nas:
     def shares(self) -> List[dict]:
         vols = self.state.get("volumes")
         out = []
-        for s in sorted(self.state.get("shares").values(), key=lambda x: x["name"].lower()):
+        for s in by_name(self.state.get("shares").values()):
             path = sharecfg.share_path(s, vols) if s["volume"] in vols else None
             out.append({**s, "path": path})
         return out
@@ -1051,8 +1052,11 @@ class Nas:
 
     # ---------------------------------------------------------------- users
     def users(self) -> List[dict]:
-        return self.p.list_users(self.cfg.users_group, self.cfg.admin_group,
-                                 self.state.get("groups"))
+        users = self.p.list_users(self.cfg.users_group, self.cfg.admin_group, self.state.get("groups"))
+        for u in users:
+            if isinstance(u.get("groups"), list):
+                u["groups"] = sorted(u["groups"], key=natural)
+        return by_name(users)
 
     def _check_password(self, pw: str) -> None:
         if not isinstance(pw, str) or len(pw) < 8:
@@ -1139,8 +1143,8 @@ class Nas:
     def groups(self) -> List[dict]:
         out = []
         info = self.state.get("group_info") or {}
-        for g in sorted(self.state.get("groups")):
-            out.append({"name": g, "members": self.p.group_members(g),
+        for g in sorted(self.state.get("groups"), key=natural):
+            out.append({"name": g, "members": sorted(self.p.group_members(g), key=natural),
                         "description": (info.get(g) or {}).get("description", "")})
         return out
 
@@ -1311,7 +1315,7 @@ class Nas:
             "volumes": volumes,
             "disks": [{k: d[k] for k in ("name", "model", "size", "kind", "status", "health",
                                          "temperature", "volume", "array")} for d in disks],
-            "services": self.p.services() + [self.cloud.service_info()],
+            "services": by_name(self.p.services() + [self.cloud.service_info()], "label"),
             "alerts": self.alerts(volumes, disks),
             "shares": len(self.state.get("shares")),
             "share_list": [{"name": sh["name"], "volume": sh["volume"],

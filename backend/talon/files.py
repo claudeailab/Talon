@@ -8,7 +8,6 @@ In demo mode a sandbox under the state directory stands in for all of them."""
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import stat
 import threading
@@ -17,7 +16,7 @@ import zipfile
 from typing import Iterator, List, Optional, Tuple
 
 from .folderperms import has_default_acl
-from .util import UserError
+from .util import UserError, by_name, natural
 
 HIDDEN = (".",)          # dot-files (.recycle, .versions, ...) are not shown
 ONEDRIVE = "cloud:onedrive"
@@ -44,10 +43,6 @@ def _name(name: str) -> str:
     return name
 
 
-
-def by_name(x: dict) -> list:
-    """Alphabetical, with numbers in order ("Backup Disk 2" before "Backup Disk 10"), case ignored."""
-    return [int(p) if p.isdigit() else p.casefold() for p in re.split(r"(\d+)", str(x.get("name") or ""))]
 
 class FileBrowser:
     def __init__(self, nas, demo: bool = False):
@@ -83,12 +78,12 @@ class FileBrowser:
                             "detail": f"{name} · {FS_LABEL.get(fs, fs)}", "mounted": mounted,
                             "mountpoint": mps[0] if mps else None,
                             "ejectable": mounted and (not mps or mps[0].startswith("/media/talon/"))})
-        return sorted(out, key=by_name)
+        return by_name(out)
 
     def locations(self) -> List[dict]:
-        out = sorted(({"id": v["name"], "kind": "volume", "name": v["name"], "detail": "Volume",
-                       "mounted": v["mounted"] or self.demo, "ejectable": False}
-                      for v in self.nas.volumes()), key=by_name)
+        out = [{"id": v["name"], "kind": "volume", "name": v["name"], "detail": "Volume",
+                "mounted": v["mounted"] or self.demo, "ejectable": False}
+               for v in self.nas.volumes()]
         out += [{k: e[k] for k in ("id", "kind", "name", "detail", "mounted", "ejectable")}
                 for e in self.externals()]
         st = self.nas.cloud.status()
@@ -262,7 +257,7 @@ class FileBrowser:
                               "size": 0 if folder else st.st_size,
                               "modified": st.st_mtime, "count": count,
                               "custom": folder and e.name in custom})
-        items.sort(key=lambda i: (not i["folder"], i["name"].lower()))
+        items.sort(key=lambda i: (not i["folder"], natural(i["name"])))
         return {"volume": volume, "path": _rel(path), "items": items}
 
     # ------------------------------------------------------------ changes

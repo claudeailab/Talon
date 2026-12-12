@@ -22,7 +22,7 @@ from pydantic import BaseModel
 from . import activity, thumbs, webconfig, __version__, notify
 from .syslog import SystemLog
 from .webdav import PREFIX as DAV_PREFIX, WebDav
-from .util import real_ip, via_tunnel
+from .util import by_name, real_ip, via_tunnel
 from .auth import COOKIE, Sessions
 from .nas import Nas
 from .update import DemoUpdater, Updater, health as health_info
@@ -733,8 +733,8 @@ def create_app(cfg, platform) -> FastAPI:
     # ------------------------------------------------------------ services & system
     @app.get("/api/services")
     def services(_u: str = Depends(current_user)):
-        return platform.services() + [nas.cloud.service_info(), webdav.service_info(), nas.antivirus.service_info(),
-                                      nas.ramlog.service_info()]
+        return by_name(platform.services() + [nas.cloud.service_info(), webdav.service_info(),
+                                              nas.antivirus.service_info(), nas.ramlog.service_info()], "label")
 
     # ------------------------------------------------------------ personal dashboard layout
     @app.get("/api/prefs/dashboard")

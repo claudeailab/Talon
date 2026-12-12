@@ -28,7 +28,7 @@ from typing import Dict, Optional
 
 from . import entra
 from .jobs import steps
-from .util import UserError, date_pattern, write_atomic
+from .util import UserError, by_name, date_pattern, natural, write_atomic
 
 # rclone's exit codes (https://rclone.org/docs/#exit-code), used when it printed no error
 RCLONE_EXIT = {
@@ -337,8 +337,7 @@ class CloudSync:
     # ------------------------------------------------------------ account
     def status(self) -> dict:
         od = self._od()
-        tasks = [self._task_view(t) for t in sorted(od.get("tasks", {}).values(),
-                                                    key=lambda t: t["name"].lower())]
+        tasks = [self._task_view(t) for t in by_name(od.get("tasks", {}).values())]
         return {"enabled": bool(od.get("enabled")), "entra": self.entra_public(),
                 "connected": bool(od.get("token")), "account": od.get("account"),
                 "rclone": {"installed": bool(self.rclone_path()), "installing": self._installing},
@@ -446,7 +445,7 @@ class CloudSync:
         if self.demo:
             made = {n for p, n in self._demo_dirs if p == (volume, _clean_rel(path))}
             dirs = sorted({*(["Documents", "Media", "Office", "Photos"] if target == root else []),
-                           *made}, key=str.lower)
+                           *made}, key=natural)
             files = [("Budget 2026.xlsx", 48_000), ("Readme.txt", 1_200)] if target == root else []
             return [{"name": n, "folder": True, "size": 0} for n in dirs] + \
                 [{"name": n, "folder": False, "size": s} for n, s in files]
@@ -462,7 +461,7 @@ class CloudSync:
                     out.append({"name": n, "folder": False, "size": os.path.getsize(full)})
         except OSError:
             return []
-        return sorted(out, key=lambda i: (not i["folder"], i["name"].lower()))
+        return sorted(out, key=lambda i: (not i["folder"], natural(i["name"])))
 
     def make_local_folder(self, volume: str, path: str, name: str) -> str:
         """Create a folder inside a volume; returns its path relative to the volume."""

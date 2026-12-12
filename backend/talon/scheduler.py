@@ -20,7 +20,7 @@ import time
 import uuid
 from typing import Callable, Dict, List, Optional
 
-from .util import UserError, write_atomic
+from .util import UserError, by_name, natural, write_atomic
 
 KEEP_RUNS = 2       # the last run's output; earlier runs are in the activity log
 MAX_OUTPUT = 256 * 1024                    # bytes of output kept per run
@@ -291,10 +291,10 @@ class Scheduler:
                             "percent": (r.get("progress") or {}).get("percent")} if r else None}
 
     def list(self) -> List[dict]:
-        return [self._view(t) for t in sorted(self._tasks().values(), key=lambda x: x["name"].lower())]
+        return [self._view(t) for t in by_name(self._tasks().values())]
 
     def run_as_options(self) -> List[str]:
-        return ["root"] + sorted(u["name"] for u in self.nas.users() if not u.get("disabled"))
+        return ["root"] + sorted((u["name"] for u in self.nas.users() if not u.get("disabled")), key=natural)
 
     # ------------------------------------------------------------ validation
     def _validate(self, data: dict, old: Optional[dict], check_name: bool = True) -> dict:

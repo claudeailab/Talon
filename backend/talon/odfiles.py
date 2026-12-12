@@ -17,7 +17,7 @@ import zipfile
 from typing import Callable, Iterator, List, Optional, Tuple
 
 from .entra import GRAPH
-from .util import UserError
+from .util import UserError, natural
 
 SIMPLE_MAX = 4 * 1024 * 1024
 PIECE = 32 * 320 * 1024                 # 10 MiB
@@ -88,7 +88,7 @@ class OneDriveFiles:
                               "modified": _ts(i.get("lastModifiedDateTime")),
                               "count": (i.get("folder") or {}).get("childCount") if "folder" in i else None})
             url = data.get("@odata.nextLink")
-        items.sort(key=lambda i: (not i["folder"], i["name"].lower()))
+        items.sort(key=lambda i: (not i["folder"], natural(i["name"])))
         return items
 
     def info(self, path: str) -> dict:

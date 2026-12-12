@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Dict, List, Optional, Tuple
 
-from .util import UserError
+from .util import UserError, by_name
 
 CONFIRM_SECONDS = 180
 FAILED_SHOWN = 60                             # seconds a failed change is still reported
@@ -190,7 +190,7 @@ class Network:
             pend = self._pending
             if pend and pend["error"] and time.time() > pend["failed"] + FAILED_SHOWN:
                 self._pending = pend = None   # a failed change is reported for a while, then forgotten
-        return {"interfaces": ifaces,
+        return {"interfaces": by_name(ifaces),
                 "pending": None if not pend else {
                     k: pend[k] for k in ("iface", "mode", "address", "deadline", "applied", "error")}}
 

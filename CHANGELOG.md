@@ -1,3 +1,6 @@
+## 1.0.266
+- Lists are alphabetical everywhere, with numbers in order: users, groups, shared folders, volumes, disks, RAID, services, backups, scripts, OneDrive tasks, WebDAV connections and folders
+
 ## 1.0.265
 - Volumes and other disks are listed alphabetically (Browser, backup disks)
 
