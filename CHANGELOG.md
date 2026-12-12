@@ -1,3 +1,6 @@
+## 1.0.265
+- Volumes and other disks are listed alphabetically (Browser, backup disks)
+
 ## 1.0.264
 - The Talon update screen no longer explains where its time estimate comes from
 

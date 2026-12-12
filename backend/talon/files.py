@@ -8,6 +8,7 @@ In demo mode a sandbox under the state directory stands in for all of them."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import threading
@@ -43,6 +44,11 @@ def _name(name: str) -> str:
     return name
 
 
+
+def by_name(x: dict) -> list:
+    """Alphabetical, with numbers in order ("Backup Disk 2" before "Backup Disk 10"), case ignored."""
+    return [int(p) if p.isdigit() else p.casefold() for p in re.split(r"(\d+)", str(x.get("name") or ""))]
+
 class FileBrowser:
     def __init__(self, nas, demo: bool = False):
         self.nas = nas
@@ -77,12 +83,12 @@ class FileBrowser:
                             "detail": f"{name} · {FS_LABEL.get(fs, fs)}", "mounted": mounted,
                             "mountpoint": mps[0] if mps else None,
                             "ejectable": mounted and (not mps or mps[0].startswith("/media/talon/"))})
-        return out
+        return sorted(out, key=by_name)
 
     def locations(self) -> List[dict]:
-        out = [{"id": v["name"], "kind": "volume", "name": v["name"], "detail": "Volume",
-                "mounted": v["mounted"] or self.demo, "ejectable": False}
-               for v in self.nas.volumes()]
+        out = sorted(({"id": v["name"], "kind": "volume", "name": v["name"], "detail": "Volume",
+                       "mounted": v["mounted"] or self.demo, "ejectable": False}
+                      for v in self.nas.volumes()), key=by_name)
         out += [{k: e[k] for k in ("id", "kind", "name", "detail", "mounted", "ejectable")}
                 for e in self.externals()]
         st = self.nas.cloud.status()
