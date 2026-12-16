@@ -16,6 +16,7 @@
   Apple (uploads, submissions) without asking the owner first. Never add a second
   workflow that runs on push. Keep GitHub Actions runs few (the owner's
   minutes are limited): group related changes into one push instead of pushing every small fix.
+  When building a set of features, build and check them all first, then push once (one version bump).
 - Add a `## <version>` section to the top of `CHANGELOG.md` with 1–3 short bullet points
   ("- Shorter install command"). They become the GitHub release notes.
 - The project is named **Talon** and lives at `claudeailab/Talon`. Never use the old names.
