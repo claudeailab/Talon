@@ -60,7 +60,7 @@ permissions:
 jobs:
   changes:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     outputs:
       talon: ${{ steps.what.outputs.talon }}
       ios: ${{ steps.what.outputs.ios }}
@@ -101,7 +101,7 @@ jobs:
   test:
     needs: changes
     if: needs.changes.outputs.talon == '1'
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
     steps:
@@ -124,7 +124,7 @@ jobs:
 
   release:
     needs: test
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -157,7 +157,7 @@ jobs:
     # Changing it needs a token with "Administration: write"; GITHUB_TOKEN cannot,
     # so this runs only when the ADMIN_TOKEN secret exists.
     needs: test
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     steps:
       - name: Update the About section
         env:
@@ -186,7 +186,7 @@ jobs:
     needs: [changes, test]
     # after the tests when they ran; text-only changes skip them
     if: always() && needs.changes.outputs.site == '1' && needs.test.result != 'failure' && needs.test.result != 'cancelled'
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     permissions:
       actions: read
       pages: write
@@ -276,7 +276,7 @@ jobs:
     # Asks Apple which version to upload before the Mac starts (a closed version is raised).
     needs: changes
     if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore && inputs.appstore_build == '' && inputs.appstore_submit == '' && inputs.appstore_certs == ''
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.plan.outputs.version }}
       certs: ${{ steps.certs.outputs.certs }}
@@ -400,7 +400,7 @@ jobs:
     # build and gets the App Store version ready (What's New from ios/WHATS_NEW.md, the build).
     # It never submits for review: that stays the owner's click in App Store Connect.
     needs: [appstore-check, appstore]
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -434,7 +434,7 @@ jobs:
     # each time, whose private key is gone with the Mac. Revokes the ones this run added.
     needs: [appstore-check, appstore, appstore-finish]
     if: always() && needs.appstore-check.result == 'success' && needs.appstore.result != 'skipped'
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -454,7 +454,7 @@ jobs:
     # only by hand: "list" lists the signing certificates; certificate IDs revoke those
     needs: changes
     if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore_certs != ''
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -477,7 +477,7 @@ jobs:
     # uploaded earlier. Nothing is uploaded and nothing is submitted for review.
     needs: changes
     if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore_build != '' && inputs.appstore_submit == ''
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -497,7 +497,7 @@ jobs:
     # only by hand, after the owner said yes to this version and build: submits it for review
     needs: changes
     if: always() && github.event_name == 'workflow_dispatch' && inputs.appstore_submit != ''
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
