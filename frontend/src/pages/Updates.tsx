@@ -119,8 +119,10 @@ function SettingsTab({ open }: { open: (t: TabId) => void }) {
           onClick={() => open("system")}
         />
       </RowCard>
-      <TalonSettings t={t} />
-      <SystemSettings o={o} />
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <TalonSettings t={t} />
+        <SystemSettings o={o} />
+      </div>
     </div>
   );
 }
