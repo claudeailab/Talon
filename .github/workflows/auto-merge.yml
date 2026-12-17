@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   merge:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux]
     steps:
       - uses: actions/checkout@v7
         with: { ref: main, fetch-depth: 0 }
