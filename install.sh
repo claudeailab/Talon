@@ -122,7 +122,7 @@ export DEBIAN_FRONTEND=noninteractive
 PKGS=(python3 python3-venv ca-certificates curl openssl tar iproute2 udev util-linux
       mdadm lvm2 parted smartmontools e2fsprogs xfsprogs acl rsync
       samba samba-common-bin nfs-kernel-server avahi-daemon)
-is_installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q "install ok installed"; }
+is_installed() { grep -q "install ok installed" < <(dpkg-query -W -f='${Status}' "$1" 2>/dev/null); }
 # Only install what is missing: never upgrade (and thereby restart) Samba/NFS
 # while clients may be connected, e.g. during an update from the web UI.
 MISSING=()
@@ -197,7 +197,7 @@ EOF
 chmod 755 /usr/local/sbin/talon
 
 # ---------------------------------------------------------------- configuration
-port_in_use() { ss -Hltn "sport = :$1" 2>/dev/null | grep -q .; }
+port_in_use() { grep -q . < <(ss -Hltn "sport = :$1" 2>/dev/null); }
 if [ -f "$CONF_DIR/config.json" ]; then
   PORT="$("$PREFIX/venv/bin/python" -c "import json;print(json.load(open('$CONF_DIR/config.json')).get('port',443))")"
   SCHEME="$("$PREFIX/venv/bin/python" -c "import json;print('https' if json.load(open('$CONF_DIR/config.json')).get('https',True) else 'http')")"
@@ -277,7 +277,7 @@ mkdir -p /etc/exports.d /etc/avahi/services
 /usr/local/sbin/talon apply >/dev/null
 ok "Samba, NFS and Bonjour configuration written"
 
-unit_exists() { systemctl list-unit-files "$1.service" 2>/dev/null | grep -q "^$1.service"; }
+unit_exists() { grep -q "^$1.service" < <(systemctl list-unit-files "$1.service" 2>/dev/null); }
 if has_systemd; then
   for unit in smbd wsdd wsdd2; do
     unit_exists "$unit" && { systemctl enable --now "$unit" >/dev/null 2>&1 || warn "could not start $unit"; }
@@ -292,7 +292,7 @@ if has_systemd; then
   fi
 fi
 
-if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+if command -v ufw >/dev/null 2>&1 && grep -q "Status: active" < <(ufw status 2>/dev/null); then
   step "Opening firewall ports (ufw)"
   ufw allow "$PORT/tcp" >/dev/null
   ufw allow 80/tcp >/dev/null           # http:// is sent on to https://

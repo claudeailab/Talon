@@ -254,11 +254,12 @@ class Backup:
 
     def info(self) -> dict:
         disks = {d["uuid"]: d for d in self.disks()}
+        progress = {k: dict(v) for k, v in list(self.progress.items())}   # before the tasks: a run shown finished has its result saved
         tasks = []
         for t in by_name(self._tasks().values()):
             d = disks.get(t["disk_uuid"])
             tasks.append({**t, "sources": self._sources(t), "connected": bool(d), "disk": d,
-                          "progress": self.progress.get(t["id"], {"state": "idle"}),
+                          "progress": progress.get(t["id"], {"state": "idle"}),
                           "snapshots": self._snapshots(t, d) if d else norm_versions(t.get("snapshots_seen")),
                           # how full the disk is: now while it is mounted, else as after the last run
                           "usage": {"used": d["used"], "total": d["size"]} if d and d.get("used") is not None else t.get("usage")})
@@ -529,21 +530,23 @@ class Backup:
                 self._demo_run(task, items)
             else:
                 self._real_run(task, disk, items)
-            stopped = tid in self._stop
-            p.update(state="stopped" if stopped else "success", percent=100, finished=time.time())
+            final = "stopped" if tid in self._stop else "success"
         except Exception as e:   # noqa: BLE001 - reported in the page, the log and by email
             err = str(e)
-            p.update(state="error", error=err, finished=time.time())
+            final = "error"
         finally:
             self._procs.pop(tid, None)
-        last = {"at": time.time(), "ok": err is None and p["state"] == "success", "error": err,
-                "stopped": p["state"] == "stopped", "duration": round(time.time() - p["started"])}
+        end = time.time()
+        last = {"at": end, "ok": final == "success", "error": err,
+                "stopped": final == "stopped", "duration": round(end - p["started"])}
 
         def upd(d):
             t = d.get("usb_backup", {}).get(tid)
             if t:
                 t["last"] = last
         self.state.update(upd)
+        # only now the run shows as finished: whoever sees it finished also sees its result
+        p.update({"state": "error", "error": err} if err else {"state": final, "percent": 100}, finished=end)
         took = _duration(last["duration"])
         if err:
             self._log(tid, f"Failed after {took}: {err}", "ERROR")

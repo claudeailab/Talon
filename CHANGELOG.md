@@ -1,6 +1,8 @@
 ## 1.0.267
 
 - Updates → Settings: the Talon and System cards side by side on wide screens
+- Installer: more reliable checks for installed packages, ports, services and the firewall
+- Backup: a finished backup always shows its result at once
 
 ## 1.0.266
 - Lists are alphabetical everywhere, with numbers in order: users, groups, shared folders, volumes, disks, RAID, services, backups, scripts, OneDrive tasks, WebDAV connections and folders
