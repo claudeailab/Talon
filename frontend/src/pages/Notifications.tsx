@@ -71,10 +71,10 @@ function EmailTab() {
           </Button>
         }
       />
-      <Row label="Send to" hint="Separate several addresses with commas; each alert is sent once, and again if it comes back">
+      <Row label="Send to" tip="Separate several addresses with commas; each alert is sent once, and again if it comes back">
         <TextField value={f.recipients} onChange={(v) => set("recipients", v)} error={error} placeholder="you@example.com" width="w-full sm:w-72" aria-label="Send to" />
       </Row>
-      <Row label="Buttons in emails open" hint="Picked up by itself from the address you open Talon with in your browser, at home and from outside">
+      <Row label="Buttons in emails open" tip="Picked up by itself from the address you open Talon with in your browser, at home and from outside">
         <span className="text-[13px] break-all text-zinc-600 sm:text-right dark:text-zinc-300">
           {d.links?.length ? d.links.map((l) => `${l.url} (${l.label.toLowerCase()})`).join(" · ") : "Not known yet: emails have no button until Talon is opened in a browser"}
         </span>
@@ -157,7 +157,7 @@ function ThresholdsCard() {
                     )}
                   </span>
                 }
-                hint={r.text}
+                tip={r.text}
               >
                 <TextField
                   value={f[r.key]}
@@ -175,7 +175,7 @@ function ThresholdsCard() {
           })}
         </div>
       ))}
-      <Row inline label="Bad sectors" hint="Warn as soon as a disk reports reallocated or pending sectors">
+      <Row inline label="Bad sectors" tip="Warn as soon as a disk reports reallocated or pending sectors">
         <Switch checked={f.bad_sectors} onChange={(v) => set("bad_sectors", v)} label="Bad sectors" />
       </Row>
       <SaveBar dirty={dirty} problem={problem} onDiscard={reset} loading={save.isPending} onSave={() => save.mutate(body)} />

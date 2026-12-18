@@ -103,14 +103,14 @@ function GeneralTab() {
       <Row label="Workgroup">
         <Input value={f.workgroup} onChange={(e) => set("workgroup", e.target.value.toUpperCase().replace(/\s/g, ""))} maxLength={15} aria-invalid={!!f.workgroup && !WORKGROUP_RE.test(f.workgroup)} className={W} aria-label="Workgroup" />
       </Row>
-      <Row label="Minimum SMB version" hint="SMB2_10 or newer is recommended">
+      <Row label="Minimum SMB version" tip="SMB2_10 or newer is recommended">
         <Select value={f.smb_min_protocol} onChange={(e) => set("smb_min_protocol", e.target.value)} className={W} aria-label="Minimum SMB version">
           {d.smb_protocols.map((p) => (
             <option key={p}>{p}</option>
           ))}
         </Select>
       </Row>
-      <Row inline label="macOS compatibility" hint="Faster Finder browsing and correct metadata">
+      <Row inline label="macOS compatibility" tip="Faster Finder browsing and correct metadata">
         <Switch checked={f.smb_macos_compat} onChange={(v) => set("smb_macos_compat", v)} label="macOS compatibility" />
       </Row>
       <SaveBar dirty={dirty} problem={problem} onDiscard={reset} loading={save.isPending} onSave={() => save.mutate(changed)} />

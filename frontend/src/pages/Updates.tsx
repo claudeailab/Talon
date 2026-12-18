@@ -8,7 +8,7 @@ import { useSearch } from "../lib/router";
 import { PowerDialog } from "../components/restart";
 import type { UpdateInfo } from "../lib/types";
 import { Badge, Button, Callout, ConfirmDialog, PageHeader, PageLoader, Progress, Segmented, Select, Switch, Tabs, TimeInput } from "../components/ui";
-import { Row, RowBlock, RowCard, SaveBar, Section } from "../components/rows";
+import { Row, RowBlock, RowCard, SaveBar, Section, Tip } from "../components/rows";
 
 type Pkg = { name: string; old: string; new: string; security: boolean; restart: boolean };
 type Run = { state: "idle" | "running" | "success" | "error"; percent?: number; text?: string; error?: string };
@@ -119,10 +119,7 @@ function SettingsTab({ open }: { open: (t: TabId) => void }) {
           onClick={() => open("system")}
         />
       </RowCard>
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        <TalonSettings t={t} />
-        <SystemSettings o={o} />
-      </div>
+      <UpdateSettings t={t} o={o} />
     </div>
   );
 }
@@ -157,96 +154,175 @@ function CheckEvery({ value, onChange }: { value: number; onChange: (h: number) 
   );
 }
 
-function TalonSettings({ t }: { t: UpdateInfo }) {
-  const { draft: f, dirty, set, reset, saved: done } = useDraft({ interval_hours: t.interval_hours, auto_install: t.auto_install, auto_time: t.auto_time });
-  const save = useAction((body: { interval_hours?: number; auto_install?: boolean; auto_time?: string }) => api.put<UpdateInfo>("/update/settings", body), {
-    invalidate: ["update"],
-    success: "Update settings saved",
-    onSuccess: () => done(),
-  });
-  if (!f) return null;
+/** Talon's and the system's update settings side by side in one card, with one Save bar. */
+function UpdateSettings({ t, o }: { t: UpdateInfo; o: OsInfo }) {
+  const tal = useDraft({ interval_hours: t.interval_hours, auto_install: t.auto_install, auto_time: t.auto_time });
+  const sys = useDraft(o.auto);
+  const save = useAction(
+    async () => {
+      if (tal.dirty) await api.put<UpdateInfo>("/update/settings", tal.draft);
+      if (sys.dirty) await api.put<OsInfo>("/os-update/auto", sys.draft);
+    },
+    {
+      invalidate: ["update", "os-update"],
+      success: "Update settings saved",
+      onSuccess: () => {
+        tal.saved();
+        sys.saved();
+      },
+    },
+  );
+  const a = tal.draft;
+  const b = sys.draft;
+  if (!a || !b) return null;
   return (
     <RowCard>
-      <Section title="Talon" />
-      <Row label="How often to check">
-        <CheckEvery value={f.interval_hours} onChange={(h) => set("interval_hours", h)} />
-      </Row>
-      <Row label="Install automatically" hint={f.auto_install ? "A new version installs by itself at the time below" : "You are told about a new version; nothing installs by itself"}>
-        <Segmented
-          value={f.auto_install ? "on" : "off"}
-          onChange={(v) => set("auto_install", v === "on")}
-          options={[
-            { value: "off", label: "Off" },
-            { value: "on", label: "On" },
-          ]}
-        />
-      </Row>
-      <Row
-        inline
-        className={cx(!f.auto_install && "pointer-events-none opacity-50")}
-        label="Install at"
-        hint="Talon restarts for a few seconds; shared folders stay available"
-      >
-        <div className="w-32">
-          <TimeInput value={f.auto_time} onChange={(v) => set("auto_time", v)} />
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(11rem,15rem)_1fr_1fr]">
+        <div className="hidden lg:contents">
+          <Head />
+          <Head>Talon</Head>
+          <Head>System</Head>
         </div>
-      </Row>
-      <SaveBar dirty={dirty} onDiscard={reset} loading={save.isPending} onSave={() => save.mutate(f)} />
+        <Line label="How often to check">
+          <Cell name="Talon">
+            <CheckEvery value={a.interval_hours} onChange={(h) => tal.set("interval_hours", h)} />
+          </Cell>
+          <Cell name="System">
+            <CheckEvery value={b.interval_hours} onChange={(h) => sys.set("interval_hours", h)} />
+          </Cell>
+        </Line>
+        <Line
+          label="Install automatically"
+          tip={
+            <Both
+              talon={a.auto_install ? "A new version installs by itself at the time below" : "You are told about a new version; nothing installs by itself"}
+              system={
+                b.mode === "off"
+                  ? "Nothing installs by itself; you are told about security updates"
+                  : `Every day at the time below, ${b.mode === "all" ? "all updates" : "security updates"} install by themselves`
+              }
+            />
+          }
+        >
+          <Cell name="Talon">
+            <Segmented
+              value={a.auto_install ? "on" : "off"}
+              onChange={(v) => tal.set("auto_install", v === "on")}
+              options={[
+                { value: "off", label: "Off" },
+                { value: "on", label: "On" },
+              ]}
+            />
+          </Cell>
+          <Cell name="System">
+            <Segmented
+              value={b.mode}
+              onChange={(v) => sys.set("mode", v)}
+              options={[
+                { value: "off", label: "Off" },
+                { value: "security", label: "Security" },
+                { value: "all", label: "All" },
+              ]}
+            />
+            <div className="mt-1.5 text-xs text-zinc-500 empty:hidden dark:text-zinc-400">
+              <AutoRun last={o.last_auto} next={o.next_auto} />
+            </div>
+          </Cell>
+        </Line>
+        <Line
+          label="Install at"
+          tip={<Both talon="Talon restarts for a few seconds; shared folders stay available" system="If the NAS is off or busy then, it installs up to three hours later" />}
+        >
+          <Cell name="Talon" off={!a.auto_install}>
+            <div className="w-32">
+              <TimeInput value={a.auto_time} onChange={(v) => tal.set("auto_time", v)} />
+            </div>
+          </Cell>
+          <Cell name="System" off={b.mode === "off"}>
+            <div className="w-32">
+              <TimeInput value={b.time} onChange={(v) => sys.set("time", v)} />
+            </div>
+          </Cell>
+        </Line>
+        <Line
+          label="Restart after updates"
+          tip={
+            <Both
+              talon="Only Talon itself restarts, for a few seconds, every time; the NAS keeps running"
+              system="Right after they are installed, only if one needs it; shared folders are unavailable for a minute or two"
+            />
+          }
+        >
+          <Cell name="Talon" className="hidden lg:flex">
+            <span className="text-xs text-zinc-400 dark:text-zinc-500">Not needed</span>
+          </Cell>
+          <Cell name="System" off={b.mode === "off"}>
+            <Switch checked={b.restart} disabled={b.mode === "off"} onChange={(v) => sys.set("restart", v)} label="Restart after updates" />
+          </Cell>
+        </Line>
+      </div>
+      <SaveBar
+        dirty={tal.dirty || sys.dirty}
+        onDiscard={() => {
+          tal.reset();
+          sys.reset();
+        }}
+        loading={save.isPending}
+        onSave={() => save.mutate()}
+      />
     </RowCard>
   );
 }
 
-function SystemSettings({ o }: { o: OsInfo }) {
-  const { draft: f, dirty, set, reset, saved: done } = useDraft(o.auto);
-  const auto = useAction((body: Partial<OsInfo["auto"]>) => api.put<OsInfo>("/os-update/auto", body), { invalidate: ["os-update"], success: "System update settings saved", onSuccess: () => done() });
-  if (!f) return null;
+/** A column title over the settings (only side by side on a wide screen). */
+function Head({ children }: { children?: ReactNode }) {
   return (
-    <RowCard>
-      <Section title="System" />
-      <Row label="How often to check">
-        <CheckEvery value={f.interval_hours} onChange={(h) => set("interval_hours", h)} />
-      </Row>
-      <Row
-        label="Install automatically"
-        hint={
-          <>
-            {f.mode === "off"
-              ? "Nothing installs by itself; you are told about security updates"
-              : `Every day at the time below, ${f.mode === "all" ? "all updates" : "security updates"} install by themselves`}
-            <AutoRun last={o.last_auto} next={o.next_auto} />
-          </>
-        }
-      >
-        <Segmented
-          value={f.mode}
-          onChange={(v) => set("mode", v)}
-          options={[
-            { value: "off", label: "Off" },
-            { value: "security", label: "Security" },
-            { value: "all", label: "All" },
-          ]}
-        />
-      </Row>
-      <Row
-        inline
-        className={cx(f.mode === "off" && "pointer-events-none opacity-50")}
-        label="Install at"
-        hint="If the NAS is off or busy then, it installs up to three hours later"
-      >
-        <div className="w-32">
-          <TimeInput value={f.time} onChange={(v) => set("time", v)} />
-        </div>
-      </Row>
-      <Row
-        inline
-        className={cx(f.mode === "off" && "opacity-50")}
-        label="Restart after updates"
-        hint="Right after they are installed, only if one needs it; shared folders are unavailable for a minute or two"
-      >
-        <Switch checked={f.restart} disabled={f.mode === "off"} onChange={(v) => set("restart", v)} label="Restart after updates" />
-      </Row>
-      <SaveBar dirty={dirty} onDiscard={reset} loading={auto.isPending} onSave={() => auto.mutate(f)} />
-    </RowCard>
+    <div className="flex min-h-9 items-center bg-zinc-50/80 px-5 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase dark:bg-white/[0.02] dark:text-zinc-500">
+      {children}
+    </div>
+  );
+}
+
+/** One setting: its name (with the explanation behind the (i)), then Talon's and the system's control. */
+function Line({ label, tip, children }: { label: string; tip?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="contents">
+      <div className="flex items-center border-t border-zinc-100 px-5 pt-3 text-[13.5px] font-medium lg:py-3 dark:border-white/5">
+        {label}
+        {tip && <Tip label={label}>{tip}</Tip>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Talon's or the system's control; on a phone it says whose it is. */
+function Cell({ name, off, className, children }: { name: string; off?: boolean; className?: string; children: ReactNode }) {
+  return (
+    <div
+      className={cx(
+        "flex flex-col items-start justify-center px-5 py-2 last:pb-3 lg:border-t lg:border-zinc-100 lg:py-3 lg:dark:border-white/5",
+        off && "opacity-50 [&_input]:pointer-events-none",
+        className,
+      )}
+    >
+      <span className="mb-1 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase lg:hidden dark:text-zinc-500">{name}</span>
+      {children}
+    </div>
+  );
+}
+
+/** An explanation for both columns. */
+function Both({ talon, system }: { talon: string; system: string }) {
+  return (
+    <span className="block space-y-1.5">
+      <span className="block">
+        <b className="font-semibold">Talon:</b> {talon}
+      </span>
+      <span className="block">
+        <b className="font-semibold">System:</b> {system}
+      </span>
+    </span>
   );
 }
 
@@ -255,7 +331,7 @@ function AutoRun({ last, next }: { last: OsInfo["last_auto"]; next: number | nul
   if (!last && !next) return null;
   const when = (ts: number) => `${date(ts)} ${clock(ts)}`;
   return (
-    <span className="mt-1 block space-y-0.5">
+    <span className="block space-y-0.5">
       {last && (
         <span className={cx("block", !last.ok && last.result !== "nothing" && "text-rose-600 dark:text-rose-400")}>
           <b className="font-medium">Last run {when(last.at)}:</b>{" "}

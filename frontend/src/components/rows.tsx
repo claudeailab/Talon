@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
-import { AlertCircle } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { AlertCircle, Info } from "lucide-react";
 import { cx } from "../lib/format";
 import { Button, Card } from "./ui";
 
@@ -24,12 +25,15 @@ export function Section({ title, badge, right }: { title: ReactNode; badge?: Rea
 export function Row({
   label,
   hint,
+  tip,
   children,
   className,
   inline,
 }: {
   label: ReactNode;
   hint?: ReactNode;
+  /** an explanation behind an (i) next to the name: shown on hover, or on a tap */
+  tip?: ReactNode;
   children?: ReactNode;
   className?: string;
   /** keep the control on the right on a phone too (a switch) */
@@ -44,7 +48,10 @@ export function Row({
       )}
     >
       <div className="min-w-0">
-        <div className="text-[13.5px] font-medium break-words">{label}</div>
+        <div className="flex min-w-0 items-center text-[13.5px] font-medium break-words">
+          <span className="min-w-0">{label}</span>
+          {tip && <Tip label={typeof label === "string" ? label : "this setting"}>{tip}</Tip>}
+        </div>
         {hint && <div className="text-xs break-words text-zinc-500 dark:text-zinc-400">{hint}</div>}
       </div>
       {children && <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 sm:justify-end">{children}</div>}
@@ -111,5 +118,74 @@ export function FormHint({ text }: { text?: string | null }) {
       <AlertCircle className="size-3.5 shrink-0" />
       {text}
     </span>
+  );
+}
+
+/**
+ * An (i) after a name; its text shows while the mouse is over it, or after a tap (a tap
+ * elsewhere or Escape closes it). Drawn above the page, so a card's edge does not cut it off.
+ */
+export function Tip({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number; up: boolean } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!open || !btn.current) return setPos(null);
+    const r = btn.current.getBoundingClientRect();
+    const w = Math.min(288, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 12));
+    const up = r.bottom + 120 > window.innerHeight && r.top > 120;
+    setPos({ left, top: up ? r.top - 6 : r.bottom + 6, up });
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!btn.current?.contains(e.target as Node) && !box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const close = () => setOpen(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open]);
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        aria-label={`About ${label}`}
+        aria-expanded={open}
+        onPointerEnter={(e) => e.pointerType === "mouse" && setOpen(true)}
+        onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
+        onClick={() => setOpen((o) => !o)}
+        className="ml-1 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:text-brand-600 focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:outline-none dark:text-zinc-500 dark:hover:text-brand-400"
+      >
+        <Info className="size-3.5" />
+      </button>
+      {open &&
+        pos &&
+        createPortal(
+          <span
+            ref={box}
+            role="tooltip"
+            style={{ left: pos.left, top: pos.top, width: Math.min(288, window.innerWidth - 24) }}
+            className={cx(
+              "fixed z-50 rounded-lg bg-zinc-900 px-3 py-2 text-xs leading-relaxed font-normal text-white shadow-lg dark:bg-zinc-700",
+              pos.up && "-translate-y-full",
+            )}
+          >
+            {children}
+          </span>,
+          document.body,
+        )}
+    </>
   );
 }

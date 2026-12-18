@@ -161,7 +161,7 @@ export default function NetworkTab() {
           </Select>
         </Row>
       )}
-      <Row label="IP address" hint={f.mode === "dhcp" ? "Given by your router" : "Fixed, set here"}>
+      <Row label="IP address" tip={f.mode === "dhcp" ? "Given by your router" : "Fixed, set here"}>
         <Segmented
           value={f.mode}
           onChange={(v) => set("mode", v)}
@@ -188,7 +188,7 @@ export default function NetworkTab() {
         <>
           <Row label="Address">{field("address", "192.168.1.60")}</Row>
           <Row label="Subnet mask">{field("subnet", "255.255.255.0")}</Row>
-          <Row label="Gateway" hint="Usually your router">{field("gateway", "192.168.1.1")}</Row>
+          <Row label="Gateway" tip="Usually your router">{field("gateway", "192.168.1.1")}</Row>
           <Row label="DNS server">{field("dns1", "192.168.1.1")}</Row>
           <Row label="Second DNS server" hint="Optional">{field("dns2", "1.1.1.1")}</Row>
         </>
@@ -278,12 +278,12 @@ function WebCard() {
             HTTPS {on ? <Badge tone="green">port {q.data.port}</Badge> : <Badge tone="amber">off · http:// on port {q.data.port}</Badge>}
           </span>
         }
-        hint="Turn off when Cloudflare or another proxy provides HTTPS"
+        tip="Turn off when Cloudflare or another proxy provides HTTPS"
       >
         <Switch checked={next} onChange={(v) => setWant(v === on ? null : v)} label="HTTPS" />
       </Row>
       {on && q.data.fingerprint && (
-        <Row label="Certificate fingerprint" hint="SHA-256. The Talon iPhone app shows it when it connects the first time: they must match.">
+        <Row label="Certificate fingerprint" tip="SHA-256. The Talon iPhone app shows it when it connects the first time: they must match.">
           <span className="font-mono text-[11px] break-all text-zinc-500 sm:max-w-[22rem] sm:text-right">{q.data.fingerprint}</span>
         </Row>
       )}

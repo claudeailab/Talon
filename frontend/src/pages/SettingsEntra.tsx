@@ -127,7 +127,7 @@ export default function EntraTab() {
       <Row label="Value" hint={d.secret_set ? "Saved. Type a new one to change it." : "Not saved yet"}>
         <TextField type="password" value={f.client_secret} onChange={(v) => set("client_secret", v.trim())} placeholder={d.secret_set ? "••••••••••••" : ""} autoComplete="new-password" width={W} className={mono} aria-label="Client secret value" />
       </Row>
-      <Row label="Expires on" hint="Shown in Entra next to the secret">
+      <Row label="Expires on" tip="Shown in Entra next to the secret">
         <div className="w-full sm:w-44">
           <DateInput value={f.expires} onChange={(v) => set("expires", v)} />
           {err.expires && <div className="mt-1 text-xs text-rose-600 dark:text-rose-400">{err.expires}</div>}
@@ -135,7 +135,8 @@ export default function EntraTab() {
       </Row>
       <Row
         label="Reminder"
-        hint={smtp.data && !smtp.data.configured ? <span className="text-amber-600 dark:text-amber-400">Set up SMTP first, under Notifications</span> : "An email before the secret expires"}
+        tip="An email before the secret expires"
+        hint={smtp.data && !smtp.data.configured ? <span className="text-amber-600 dark:text-amber-400">Set up SMTP first, under Notifications</span> : undefined}
       >
         <Select value={f.remind_days} onChange={(e) => set("remind_days", Number(e.target.value))} className="w-full sm:w-44" aria-label="Send a reminder">
           {[7, 14, 30, 60, 90].map((n) => (

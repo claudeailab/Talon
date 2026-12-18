@@ -69,7 +69,7 @@ export default function SmtpCard() {
           </Button>
         }
       />
-      <Row label="Server" hint="For example smtp.office365.com">
+      <Row label="Server" tip="For example smtp.office365.com">
         <div className="flex w-full gap-2 sm:w-72">
           <TextField value={f.host} onChange={(v) => set("host", v.trim())} error={err.host} placeholder="smtp.office365.com" width="min-w-0 flex-1" aria-label="SMTP server" />
           <TextField value={f.port} onChange={(v) => set("port", v)} filter={(v) => v.replace(/\D/g, "").slice(0, 5)} error={err.port} inputMode="numeric" width="w-24 shrink-0" className="tabular" aria-label="Port" />
@@ -86,7 +86,7 @@ export default function SmtpCard() {
           ]}
         />
       </Row>
-      <Row label="User name" hint="Leave empty if the server needs no sign-in">
+      <Row label="User name" tip="Leave empty if the server needs no sign-in">
         <TextField value={f.username} onChange={(v) => set("username", v)} autoComplete="off" width={W} aria-label="User name" />
       </Row>
       <Row label="Password" hint={d.password_set ? "Saved. Type a new one to change it." : "Not saved yet"}>

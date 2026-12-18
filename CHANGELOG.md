@@ -1,3 +1,8 @@
+## 1.0.268
+
+- Updates → Settings: Talon and System in one card, side by side, with one Save button
+- Explanations under settings are now behind an ⓘ next to the name: point at it or tap it
+
 ## 1.0.267
 
 - Updates → Settings: the Talon and System cards side by side on wide screens
